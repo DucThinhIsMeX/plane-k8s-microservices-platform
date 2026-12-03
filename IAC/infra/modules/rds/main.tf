@@ -9,13 +9,13 @@ resource "aws_db_subnet_group" "this" {
 }
 
 resource "aws_db_instance" "postgres" {
-  identifier             = "${var.name}-postgres"
-  engine                 = "postgres"
-  engine_version         = "16.11"
-  instance_class         = var.instance_class
-  allocated_storage      = var.allocated_storage
-  max_allocated_storage  = var.max_allocated_storage
-  storage_type           = "gp3"
+  identifier            = "${var.name}-postgres"
+  engine                = "postgres"
+  engine_version        = "16.11"
+  instance_class        = var.instance_class
+  allocated_storage     = var.allocated_storage
+  max_allocated_storage = var.max_allocated_storage
+  storage_type          = "gp3"
 
   db_name  = var.db_name
   username = var.username
@@ -29,9 +29,9 @@ resource "aws_db_instance" "postgres" {
   deletion_protection = false
 
   # Che do sao luu tu dong (Automated Daily Backups)
-  backup_retention_period   = 1
-  backup_window             = "03:00-04:00"
-  maintenance_window        = "Mon:04:30-Mon:05:30"
+  backup_retention_period    = 1
+  backup_window              = "03:00-04:00"
+  maintenance_window         = "Mon:04:30-Mon:05:30"
   auto_minor_version_upgrade = true
 
   tags = {

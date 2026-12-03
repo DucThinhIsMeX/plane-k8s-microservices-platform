@@ -18,9 +18,9 @@ resource "aws_subnet" "public" {
   map_public_ip_on_launch = false
 
   tags = {
-    Name                                           = "${var.name}-public-${var.az}"
-    "kubernetes.io/role/elb"                       = "1"
-    "kubernetes.io/cluster/${var.name}-eks"        = "shared"
+    Name                                    = "${var.name}-public-${var.az}"
+    "kubernetes.io/role/elb"                = "1"
+    "kubernetes.io/cluster/${var.name}-eks" = "shared"
   }
 }
 
@@ -31,9 +31,9 @@ resource "aws_subnet" "public_b" {
   map_public_ip_on_launch = false
 
   tags = {
-    Name                                           = "${var.name}-public-${var.az_b}"
-    "kubernetes.io/role/elb"                       = "1"
-    "kubernetes.io/cluster/${var.name}-eks"        = "shared"
+    Name                                    = "${var.name}-public-${var.az_b}"
+    "kubernetes.io/role/elb"                = "1"
+    "kubernetes.io/cluster/${var.name}-eks" = "shared"
   }
 }
 
@@ -43,9 +43,9 @@ resource "aws_subnet" "private" {
   availability_zone = var.az
 
   tags = {
-    Name                                           = "${var.name}-private-${var.az}"
-    "kubernetes.io/role/internal-elb"              = "1"
-    "kubernetes.io/cluster/${var.name}-eks"        = "shared"
+    Name                                    = "${var.name}-private-${var.az}"
+    "kubernetes.io/role/internal-elb"       = "1"
+    "kubernetes.io/cluster/${var.name}-eks" = "shared"
   }
 }
 
@@ -55,9 +55,9 @@ resource "aws_subnet" "private_b" {
   availability_zone = var.az_b
 
   tags = {
-    Name                                           = "${var.name}-private-${var.az_b}"
-    "kubernetes.io/role/internal-elb"              = "1"
-    "kubernetes.io/cluster/${var.name}-eks"        = "shared"
+    Name                                    = "${var.name}-private-${var.az_b}"
+    "kubernetes.io/role/internal-elb"       = "1"
+    "kubernetes.io/cluster/${var.name}-eks" = "shared"
   }
 }
 

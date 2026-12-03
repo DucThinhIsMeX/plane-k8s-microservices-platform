@@ -6,8 +6,15 @@ metadata:
   labels:
     app.kubernetes.io/name: plane-api
     app.kubernetes.io/component: backend
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
 spec:
   replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
       app: plane-api
@@ -15,7 +22,19 @@ spec:
     metadata:
       labels:
         app: plane-api
+        app.kubernetes.io/part-of: plane-platform
     spec:
+      initContainers:
+        - name: wait-for-redis
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - |
+              until nc -z plane-redis 6379; do
+                echo "Waiting for plane-redis:6379..."
+                sleep 2
+              done
       containers:
         - name: api
           image: makeplane/plane-backend:v1.5.0
@@ -32,22 +51,27 @@ spec:
           resources:
             requests:
               cpu: 150m
-              memory: 384Mi
+              memory: 512Mi
             limits:
               cpu: 1000m
               memory: 1024Mi
+          # StartupProbe cho phép collectstatic & configure_instance chạy lần đầu tối đa 150s mà không bị kill
+          startupProbe:
+            httpGet:
+              path: /
+              port: 8000
+            failureThreshold: 30
+            periodSeconds: 5
           readinessProbe:
             httpGet:
-              path: /api/
+              path: /
               port: 8000
-            initialDelaySeconds: 20
             periodSeconds: 10
             timeoutSeconds: 5
           livenessProbe:
             httpGet:
-              path: /api/
+              path: /
               port: 8000
-            initialDelaySeconds: 40
             periodSeconds: 20
             timeoutSeconds: 5
 ---
@@ -58,6 +82,8 @@ metadata:
   namespace: plane
   labels:
     app.kubernetes.io/name: plane-api
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
 spec:
   type: ClusterIP
   ports:

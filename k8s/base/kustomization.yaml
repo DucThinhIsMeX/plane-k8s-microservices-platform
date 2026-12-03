@@ -1,0 +1,18 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - 00-namespace.yaml
+  - 01-configs/configmap.yaml
+  - 02-broker/redis.yaml
+  - 02-broker/rabbitmq.yaml
+  - 03-services/plane-migrator.yaml
+  - 03-services/plane-api.yaml
+  - 03-services/plane-frontend.yaml
+  - 03-services/plane-live.yaml
+  - 03-services/plane-worker.yaml
+  - 03-services/plane-beat.yaml
+  - 04-ingress/ingress.yaml
+  - 05-resilience/hpa.yaml
+  - 05-resilience/pdb.yaml
+  - 05-resilience/network-policy.yaml

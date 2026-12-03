@@ -5,3 +5,6 @@ metadata:
   labels:
     app.kubernetes.io/name: plane
     app.kubernetes.io/part-of: plane-platform
+    pod-security.kubernetes.io/enforce: baseline
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"

@@ -3,6 +3,8 @@ kind: HorizontalPodAutoscaler
 metadata:
   name: plane-frontend-hpa
   namespace: plane
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
@@ -29,6 +31,8 @@ kind: HorizontalPodAutoscaler
 metadata:
   name: plane-api-hpa
   namespace: plane
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
@@ -49,3 +53,25 @@ spec:
         target:
           type: Utilization
           averageUtilization: 80
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: plane-live-hpa
+  namespace: plane
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: plane-live
+  minReplicas: 2
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 75

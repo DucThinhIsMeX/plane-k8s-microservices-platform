@@ -1,0 +1,25 @@
+# Helm Values cho NGINX Ingress Controller trên Amazon EKS (tạo AWS Network Load Balancer)
+# Lệnh cài đặt:
+# helm upgrade --install ingress-nginx ingress-nginx/ingress-nginx \
+#   --namespace ingress-nginx --create-namespace -f k8s/addons/ingress-nginx-values.yaml
+controller:
+  replicaCount: 2
+  ingressClassResource:
+    name: nginx
+    default: true
+  service:
+    type: LoadBalancer
+    annotations:
+      # Dùng AWS Network Load Balancer đặt trong Public Subnet (nhờ tag kubernetes.io/role/elb=1)
+      service.beta.kubernetes.io/aws-load-balancer-type: "nlb"
+      service.beta.kubernetes.io/aws-load-balancer-scheme: "internet-facing"
+      service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: "true"
+  metrics:
+    enabled: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 300m
+      memory: 256Mi

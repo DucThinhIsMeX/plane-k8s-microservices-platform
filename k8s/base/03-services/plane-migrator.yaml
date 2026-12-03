@@ -6,13 +6,20 @@ metadata:
   labels:
     app.kubernetes.io/name: plane-migrator
     app.kubernetes.io/component: migration
+  annotations:
+    # Chạy ở Wave 1: Sau Config/Secret (Wave -1) và Broker (Wave 0), trước API/Worker (Wave 2-3)
+    # Hook Sync + BeforeHookCreation giúp ArgoCD tự xóa Job cũ trước khi chạy migration bản mới
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
 spec:
-  ttlSecondsAfterFinished: 300
+  ttlSecondsAfterFinished: 600
   backoffLimit: 5
   template:
     metadata:
       labels:
         app: plane-migrator
+        app.kubernetes.io/part-of: plane-platform
     spec:
       restartPolicy: OnFailure
       containers:

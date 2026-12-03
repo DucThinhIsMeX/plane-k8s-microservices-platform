@@ -6,8 +6,15 @@ metadata:
   labels:
     app.kubernetes.io/name: plane-frontend
     app.kubernetes.io/component: frontend
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
 spec:
   replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
       app: plane-frontend
@@ -15,7 +22,9 @@ spec:
     metadata:
       labels:
         app: plane-frontend
+        app.kubernetes.io/part-of: plane-platform
     spec:
+      # Frontend chỉ cần ConfigMap (không cấp Plane Secret chứa DATABASE_URL theo nguyên tắc Least Privilege)
       containers:
         - name: frontend
           image: makeplane/plane-frontend:v1.5.0
@@ -29,7 +38,7 @@ spec:
           resources:
             requests:
               cpu: 100m
-              memory: 256Mi
+              memory: 192Mi
             limits:
               cpu: 500m
               memory: 512Mi
@@ -37,13 +46,13 @@ spec:
             httpGet:
               path: /
               port: 3000
-            initialDelaySeconds: 15
+            initialDelaySeconds: 10
             periodSeconds: 10
           livenessProbe:
             httpGet:
               path: /
               port: 3000
-            initialDelaySeconds: 30
+            initialDelaySeconds: 25
             periodSeconds: 20
 ---
 apiVersion: v1
@@ -53,6 +62,8 @@ metadata:
   namespace: plane
   labels:
     app.kubernetes.io/name: plane-frontend
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
 spec:
   type: ClusterIP
   ports:

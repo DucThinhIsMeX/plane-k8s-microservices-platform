@@ -1,0 +1,60 @@
+# Zero-Trust Micro-segmentation bên trong Namespace 'plane'
+# Chỉ cho phép các service đúng thẩm quyền kết nối vào Redis (6379) và RabbitMQ (5672)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: restrict-redis-access
+  namespace: plane
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  podSelector:
+    matchLabels:
+      app: plane-redis
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: plane-api
+        - podSelector:
+            matchLabels:
+              app: plane-live
+        - podSelector:
+            matchLabels:
+              app: plane-worker
+        - podSelector:
+            matchLabels:
+              app: plane-beat
+      ports:
+        - protocol: TCP
+          port: 6379
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: restrict-rabbitmq-access
+  namespace: plane
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  podSelector:
+    matchLabels:
+      app: plane-rabbitmq
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: plane-api
+        - podSelector:
+            matchLabels:
+              app: plane-worker
+        - podSelector:
+            matchLabels:
+              app: plane-beat
+      ports:
+        - protocol: TCP
+          port: 5672

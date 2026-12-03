@@ -27,3 +27,8 @@ output "node_group_arn" {
   description = "ARN cua Node Group"
   value       = aws_eks_node_group.this.arn
 }
+
+output "cluster_security_group_id" {
+  description = "Security Group mac dinh do EKS tao cho Control Plane & Worker Nodes"
+  value       = aws_eks_cluster.this.vpc_config[0].cluster_security_group_id
+}

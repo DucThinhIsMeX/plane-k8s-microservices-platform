@@ -80,7 +80,9 @@ output "s3_plane_assets_bucket" {
 }
 
 output "secret_names" {
-  value = module.secrets.secret_names
+  value = merge(module.secrets.secret_names, {
+    "plane-runtime" = aws_secretsmanager_secret.plane_runtime.name
+  })
 }
 
 # output "ssh_hint" {

@@ -10,9 +10,8 @@ spec:
   source:
     repoURL: https://github.com/DucThinhIsMeX/plane-k8s-microservices-platform.git
     targetRevision: main
-    path: k8s
-    directory:
-      recurse: true
+    # Trỏ thẳng vào Kustomize Overlay dành riêng cho AWS EKS
+    path: k8s/overlays/aws-eks
   destination:
     server: https://kubernetes.default.svc
     namespace: plane
@@ -23,3 +22,4 @@ spec:
     syncOptions:
       - CreateNamespace=true
       - ApplyOutOfOrder=true
+      - ServerSideApply=true

@@ -5,7 +5,9 @@ metadata:
   namespace: plane
   labels:
     app.kubernetes.io/name: plane-redis
-    app.kubernetes.io/component: cache-broker
+    app.kubernetes.io/component: cache
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
 spec:
   replicas: 1
   selector:
@@ -15,7 +17,12 @@ spec:
     metadata:
       labels:
         app: plane-redis
+        app.kubernetes.io/part-of: plane-platform
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        fsGroup: 999
       containers:
         - name: redis
           image: redis:7.2-alpine
@@ -34,7 +41,7 @@ spec:
             tcpSocket:
               port: 6379
             initialDelaySeconds: 5
-            periodSeconds: 10
+            periodSeconds: 5
           livenessProbe:
             tcpSocket:
               port: 6379
@@ -48,6 +55,8 @@ metadata:
   namespace: plane
   labels:
     app.kubernetes.io/name: plane-redis
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
 spec:
   type: ClusterIP
   ports:

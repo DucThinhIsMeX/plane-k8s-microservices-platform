@@ -1,0 +1,73 @@
+# Chuyển toàn bộ 6 microservices sang sử dụng Docker Images lưu trữ trên Amazon ECR riêng tư
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: plane-migrator
+  namespace: plane
+spec:
+  template:
+    spec:
+      containers:
+        - name: migrator
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/plane-dev/plane-migrator:v1.5.0
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: plane-api
+  namespace: plane
+spec:
+  template:
+    spec:
+      containers:
+        - name: api
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/plane-dev/plane-api:v1.5.0
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: plane-frontend
+  namespace: plane
+spec:
+  template:
+    spec:
+      containers:
+        - name: frontend
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/plane-dev/plane-frontend:v1.5.0
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: plane-live
+  namespace: plane
+spec:
+  template:
+    spec:
+      containers:
+        - name: live
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/plane-dev/plane-live:v1.5.0
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: plane-worker
+  namespace: plane
+spec:
+  template:
+    spec:
+      containers:
+        - name: worker
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/plane-dev/plane-worker:v1.5.0
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: plane-beat
+  namespace: plane
+spec:
+  template:
+    spec:
+      containers:
+        - name: beat
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/plane-dev/plane-beat:v1.5.0

@@ -145,17 +145,47 @@ resource "aws_instance" "rancher" {
 }
 
 # ---------- AWS Native Services: Tầng Lưu trữ Stateful ----------
+resource "random_password" "rds_password" {
+  length  = 24
+  special = false # Tránh ký tự đặc biệt làm hỏng URI postgresql://
+}
+
+resource "random_password" "plane_secret_key" {
+  length  = 50
+  special = false
+}
+
+resource "random_password" "live_secret_key" {
+  length  = 32
+  special = false
+}
+
+resource "random_password" "rabbitmq_password" {
+  length  = 24
+  special = false
+}
+
 module "rds" {
   source = "../../modules/rds"
 
-  name               = local.name
-  subnet_ids         = module.network.private_subnet_ids
-  security_group_id  = module.security.rds_sg_id
-  instance_class     = var.db_instance_class
-  allocated_storage  = 20
-  db_name            = var.db_name
-  username           = var.db_username
-  password           = var.db_password
+  name              = local.name
+  subnet_ids        = module.network.private_subnet_ids
+  security_group_id = module.security.rds_sg_id
+  instance_class    = var.db_instance_class
+  allocated_storage = 20
+  db_name           = var.db_name
+  username          = var.db_username
+  password          = random_password.rds_password.result
+}
+
+# Cho phép EKS Worker Nodes (mang Cluster Security Group mặc định của EKS) truy cập RDS cổng 5432
+resource "aws_vpc_security_group_ingress_rule" "rds_from_eks" {
+  security_group_id            = module.security.rds_sg_id
+  description                  = "PostgreSQL port 5432 tu EKS Worker Nodes"
+  referenced_security_group_id = module.eks.cluster_security_group_id
+  ip_protocol                  = "tcp"
+  from_port                    = 5432
+  to_port                      = 5432
 }
 
 module "s3_plane" {
@@ -178,6 +208,30 @@ module "secrets" {
 
   prefix  = local.name
   secrets = var.app_secrets
+}
+
+# Secret tổng hợp chuẩn Runtime để External Secrets Operator (ESO) kéo trực tiếp vào K8s Namespace 'plane'
+resource "aws_secretsmanager_secret" "plane_runtime" {
+  name                    = "${local.name}/plane-runtime"
+  description             = "Thong tin ket noi RDS, RabbitMQ va khoa bao mat cho Plane microservices tren EKS"
+  recovery_window_in_days = 0
+}
+
+resource "aws_secretsmanager_secret_version" "plane_runtime" {
+  secret_id = aws_secretsmanager_secret.plane_runtime.id
+  secret_string = jsonencode({
+    POSTGRES_USER          = var.db_username
+    POSTGRES_PASSWORD      = random_password.rds_password.result
+    POSTGRES_HOST          = module.rds.address
+    POSTGRES_PORT          = "5432"
+    POSTGRES_DB            = var.db_name
+    DATABASE_URL           = "postgresql://${var.db_username}:${random_password.rds_password.result}@${module.rds.endpoint}/${var.db_name}"
+    SECRET_KEY             = random_password.plane_secret_key.result
+    LIVE_SERVER_SECRET_KEY = random_password.live_secret_key.result
+    RABBITMQ_USER          = "plane"
+    RABBITMQ_PASSWORD      = random_password.rabbitmq_password.result
+    AMQP_URL               = "amqp://plane:${random_password.rabbitmq_password.result}@plane-rabbitmq:5672/plane"
+  })
 }
 
 # Sinh inventory và ssh config cho Ansible (danh rieng cho mo hinh EC2 self-hosted)

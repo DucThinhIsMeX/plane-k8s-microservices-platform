@@ -26,6 +26,10 @@ spec:
           ports:
             - containerPort: 3000
               name: http-space
+          # Ghi đè PORT=3000 để không bị dính PORT=8000 chung từ plane-config
+          env:
+            - name: PORT
+              value: "3000"
           envFrom:
             - configMapRef:
                 name: plane-config

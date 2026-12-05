@@ -48,6 +48,14 @@ spec:
                 name: plane-api
                 port:
                   number: 8000
+          # Giao diện God Mode / Instance Setup (Caddy Admin SPA)
+          - path: /god-mode
+            pathType: Prefix
+            backend:
+              service:
+                name: plane-admin
+                port:
+                  number: 3000
           # Giao diện Web SPA chính (Caddy)
           - path: /
             pathType: Prefix

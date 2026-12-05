@@ -22,6 +22,7 @@ $ImageMap = @{
     "plane-beat"     = "makeplane/plane-backend"
     "plane-migrator" = "makeplane/plane-backend"
     "plane-frontend" = "makeplane/plane-frontend"
+    "plane-admin"    = "makeplane/plane-admin"
     "plane-live"     = "makeplane/plane-live"
 }
 

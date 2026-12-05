@@ -200,7 +200,7 @@ module "ecr" {
   source = "../../modules/ecr"
 
   prefix       = local.name
-  repositories = ["plane-frontend", "plane-api", "plane-live", "plane-worker", "plane-beat", "plane-migrator"]
+  repositories = ["plane-frontend", "plane-admin", "plane-api", "plane-live", "plane-worker", "plane-beat", "plane-migrator"]
 }
 
 module "secrets" {

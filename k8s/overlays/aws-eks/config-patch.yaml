@@ -6,4 +6,6 @@ metadata:
 data:
   WEB_URL: "http://a3dbb474da0e140299feb0dd90aafc94-0e4ed60599c76558.elb.us-east-1.amazonaws.com"
   APP_BASE_URL: "http://a3dbb474da0e140299feb0dd90aafc94-0e4ed60599c76558.elb.us-east-1.amazonaws.com"
+  ADMIN_BASE_URL: "http://a3dbb474da0e140299feb0dd90aafc94-0e4ed60599c76558.elb.us-east-1.amazonaws.com"
+  ADMIN_BASE_PATH: "/god-mode"
   LIVE_BASE_URL: "http://a3dbb474da0e140299feb0dd90aafc94-0e4ed60599c76558.elb.us-east-1.amazonaws.com"

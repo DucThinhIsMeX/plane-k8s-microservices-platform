@@ -1,0 +1,31 @@
+# Helm Values cho Grafana Loki + Promtail (PLG Observability Stack)
+# Lệnh cài đặt:
+# helm upgrade --install loki grafana/loki-stack \
+#   --namespace monitoring -f k8s/addons/loki-values.yaml --wait
+loki:
+  enabled: true
+  persistence:
+    enabled: false
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 300m
+      memory: 512Mi
+  config:
+    limits_config:
+      retention_period: 48h
+
+promtail:
+  enabled: true
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+    limits:
+      cpu: 150m
+      memory: 192Mi
+
+grafana:
+  enabled: false # Đã dùng Grafana từ kube-prometheus-stack

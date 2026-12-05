@@ -10,6 +10,7 @@ resources:
   - 03-services/plane-api.yaml
   - 03-services/plane-frontend.yaml
   - 03-services/plane-admin.yaml
+  - 03-services/plane-space.yaml
   - 03-services/plane-live.yaml
   - 03-services/plane-worker.yaml
   - 03-services/plane-beat.yaml

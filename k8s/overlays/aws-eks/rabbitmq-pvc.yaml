@@ -1,0 +1,15 @@
+# Ổ đĩa bền vững AWS EBS GP3 (EBS CSI Driver) cho RabbitMQ
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: plane-rabbitmq-pvc
+  namespace: plane
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: ebs-gp3
+  resources:
+    requests:
+      storage: 2Gi

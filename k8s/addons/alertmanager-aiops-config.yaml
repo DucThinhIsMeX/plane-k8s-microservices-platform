@@ -1,0 +1,23 @@
+# Kết nối Alertmanager -> AIOps Guardian Webhook để tự động phân tích & gửi cảnh báo
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: plane-aiops-routing
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  route:
+    groupBy: ['alertname', 'service']
+    groupWait: 10s
+    groupInterval: 1m
+    repeatInterval: 1h
+    receiver: 'aiops-webhook'
+    matchers:
+      - name: service
+        value: plane
+  receivers:
+    - name: 'aiops-webhook'
+      webhookConfigs:
+        - url: 'http://aiops-guardian.monitoring.svc.cluster.local:8080/webhook/alertmanager'
+          sendResolved: true

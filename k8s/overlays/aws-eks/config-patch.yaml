@@ -4,8 +4,10 @@ metadata:
   name: plane-config
   namespace: plane
 data:
-  WEB_URL: "http://a3dbb474da0e140299feb0dd90aafc94-0e4ed60599c76558.elb.us-east-1.amazonaws.com"
-  APP_BASE_URL: "http://a3dbb474da0e140299feb0dd90aafc94-0e4ed60599c76558.elb.us-east-1.amazonaws.com"
-  ADMIN_BASE_URL: "http://a3dbb474da0e140299feb0dd90aafc94-0e4ed60599c76558.elb.us-east-1.amazonaws.com"
+  WEB_URL: "https://plane.98.95.15.140.sslip.io"
+  APP_BASE_URL: "https://plane.98.95.15.140.sslip.io"
+  ADMIN_BASE_URL: "https://plane.98.95.15.140.sslip.io"
   ADMIN_BASE_PATH: "/god-mode"
-  LIVE_BASE_URL: "http://a3dbb474da0e140299feb0dd90aafc94-0e4ed60599c76558.elb.us-east-1.amazonaws.com"
+  SPACE_BASE_URL: "https://plane.98.95.15.140.sslip.io"
+  SPACE_BASE_PATH: "/spaces"
+  LIVE_BASE_URL: "https://plane.98.95.15.140.sslip.io"

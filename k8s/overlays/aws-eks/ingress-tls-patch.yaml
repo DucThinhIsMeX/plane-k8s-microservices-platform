@@ -1,0 +1,118 @@
+# Kích hoạt chứng chỉ HTTPS chuẩn Let's Encrypt thông qua cert-manager và tên miền sslip.io
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: plane-ingress
+  namespace: plane
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+spec:
+  tls:
+    - hosts:
+        - plane.98.95.15.140.sslip.io
+      secretName: plane-tls-cert
+  rules:
+    - host: plane.98.95.15.140.sslip.io
+      http:
+        paths:
+          - path: /live
+            pathType: Prefix
+            backend:
+              service:
+                name: plane-live
+                port:
+                  number: 3000
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: plane-api
+                port:
+                  number: 8000
+          - path: /auth
+            pathType: Prefix
+            backend:
+              service:
+                name: plane-api
+                port:
+                  number: 8000
+          - path: /static
+            pathType: Prefix
+            backend:
+              service:
+                name: plane-api
+                port:
+                  number: 8000
+          - path: /god-mode
+            pathType: Prefix
+            backend:
+              service:
+                name: plane-admin
+                port:
+                  number: 3000
+          - path: /spaces
+            pathType: Prefix
+            backend:
+              service:
+                name: plane-space
+                port:
+                  number: 3000
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: plane-frontend
+                port:
+                  number: 3000
+    - http:
+        paths:
+          - path: /live
+            pathType: Prefix
+            backend:
+              service:
+                name: plane-live
+                port:
+                  number: 3000
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: plane-api
+                port:
+                  number: 8000
+          - path: /auth
+            pathType: Prefix
+            backend:
+              service:
+                name: plane-api
+                port:
+                  number: 8000
+          - path: /static
+            pathType: Prefix
+            backend:
+              service:
+                name: plane-api
+                port:
+                  number: 8000
+          - path: /god-mode
+            pathType: Prefix
+            backend:
+              service:
+                name: plane-admin
+                port:
+                  number: 3000
+          - path: /spaces
+            pathType: Prefix
+            backend:
+              service:
+                name: plane-space
+                port:
+                  number: 3000
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: plane-frontend
+                port:
+                  number: 3000

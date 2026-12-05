@@ -56,6 +56,14 @@ spec:
                 name: plane-admin
                 port:
                   number: 3000
+          # Trang công khai Pages / Spaces (Nginx SPA)
+          - path: /spaces
+            pathType: Prefix
+            backend:
+              service:
+                name: plane-space
+                port:
+                  number: 3000
           # Giao diện Web SPA chính (Caddy)
           - path: /
             pathType: Prefix

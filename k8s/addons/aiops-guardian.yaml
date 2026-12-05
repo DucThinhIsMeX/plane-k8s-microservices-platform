@@ -1,0 +1,337 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: aiops-guardian
+  namespace: monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: aiops-guardian-reader
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "events", "nodes", "services"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets"]
+    verbs: ["get", "list"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: aiops-guardian-reader-binding
+subjects:
+  - kind: ServiceAccount
+    name: aiops-guardian
+    namespace: monitoring
+roleRef:
+  kind: ClusterRole
+  name: aiops-guardian-reader
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: aiops-secrets
+  namespace: monitoring
+type: Opaque
+stringData:
+  # Điền giá trị thật qua kubectl create/patch secret nếu muốn kích hoạt Gemini AI & Discord/Telegram push
+  GEMINI_API_KEY: ""
+  DISCORD_WEBHOOK_URL: ""
+  TELEGRAM_BOT_TOKEN: ""
+  TELEGRAM_CHAT_ID: ""
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: aiops-guardian-code
+  namespace: monitoring
+data:
+  server.py: |
+    import json
+    import os
+    import ssl
+    import threading
+    import time
+    import urllib.request
+    import urllib.error
+    from datetime import datetime, timezone
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    K8S_HOST = "https://kubernetes.default.svc"
+    TOKEN_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+    CA_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+    TARGET_NS = os.environ.get("TARGET_NAMESPACE", "plane")
+
+    INCIDENTS = []
+
+    def k8s_get(path):
+        with open(TOKEN_PATH, "r") as f:
+            token = f.read().strip()
+        ctx = ssl.create_default_context(cafile=CA_PATH)
+        req = urllib.request.Request(
+            f"{K8S_HOST}{path}",
+            headers={"Authorization": f"Bearer {token}"}
+        )
+        with urllib.request.urlopen(req, context=ctx, timeout=5) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def inspect_cluster():
+        pods = k8s_get(f"/api/v1/namespaces/{TARGET_NS}/pods").get("items", [])
+        events = k8s_get(f"/api/v1/namespaces/{TARGET_NS}/events").get("items", [])
+        hpas = k8s_get(f"/apis/autoscaling/v2/namespaces/{TARGET_NS}/horizontalpodautoscalers").get("items", [])
+        nodes = k8s_get("/api/v1/nodes").get("items", [])
+
+        pod_summary = []
+        anomalies = []
+        for p in pods:
+            name = p["metadata"]["name"]
+            phase = p["status"].get("phase", "Unknown")
+            statuses = p["status"].get("containerStatuses", [])
+            restarts = sum(cs.get("restartCount", 0) for cs in statuses)
+            ready = all(cs.get("ready", False) for cs in statuses) if statuses else False
+            reason = ""
+            for cs in statuses:
+                waiting = cs.get("state", {}).get("waiting", {})
+                terminated = cs.get("lastState", {}).get("terminated", {})
+                if waiting.get("reason"):
+                    reason = waiting["reason"]
+                elif terminated.get("reason"):
+                    reason = terminated["reason"]
+            pod_summary.append({
+                "name": name, "phase": phase, "ready": ready,
+                "restarts": restarts, "reason": reason,
+                "node": p["spec"].get("nodeName", "-")
+            })
+            if phase not in ("Succeeded",) and (not ready or restarts > 2):
+                anomalies.append(f"Pod `{name}` (phase={phase}, ready={ready}, restarts={restarts}, reason={reason or 'N/A'})")
+
+        warnings = [
+            f"{e.get('involvedObject', {}).get('name')}: {e.get('reason')} - {e.get('message', '')[:120]}"
+            for e in events if e.get("type") == "Warning"
+        ][-6:]
+
+        hpa_summary = []
+        for h in hpas:
+            hpa_summary.append({
+                "name": h["metadata"]["name"],
+                "current": h["status"].get("currentReplicas", 0),
+                "desired": h["status"].get("desiredReplicas", 0),
+                "max": h["spec"].get("maxReplicas", 0)
+            })
+
+        return {
+            "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+            "nodes_count": len(nodes),
+            "pods": pod_summary,
+            "anomalies": anomalies,
+            "warnings": warnings,
+            "hpas": hpa_summary,
+            "ai_mode": "Gemini LLM + Diagnostics" if os.environ.get("GEMINI_API_KEY") else "Deterministic K8s Engine"
+        }
+
+    def analyze_with_ai(alert_text, snapshot):
+        gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
+        if gemini_key:
+            prompt = (
+                "Ban la chuyen gia SRE Kubernetes. Hay phan tich ngan gon bang tieng Viet (toi da 5 dong): "
+                "1) Nguyen nhan goc re, 2) Muc do anh huong, 3) Lenh kubectl xu ly.\n"
+                f"Canh bao: {alert_text}\n"
+                f"Anomalies: {json.dumps(snapshot['anomalies'], ensure_ascii=False)}\n"
+                f"Warnings: {json.dumps(snapshot['warnings'][-3:], ensure_ascii=False)}"
+            )
+            payload = json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8")
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={gemini_key}"
+            try:
+                req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    return "[Gemini AI] " + data["candidates"][0]["content"]["parts"][0]["text"]
+            except Exception as ex:
+                pass
+
+        # Rule-based diagnostic fallback (0 cost, instant)
+        hints = []
+        joined = alert_text + " " + " ".join(snapshot["anomalies"]) + " " + " ".join(snapshot["warnings"])
+        if "OOMKilled" in joined:
+            hints.append("Phat hien OOMKilled: Tang spec.containers[].resources.limits.memory va kiem tra memory leak.")
+        if "CrashLoopBackOff" in joined or "Restart" in joined:
+            hints.append("Pod khoi dong lai: Kiem tra `kubectl logs <pod> -n plane --previous` va ket noi RDS/Redis/RabbitMQ.")
+        if "CPU" in joined or "HPAMaxedOut" in joined:
+            hints.append("Tai CPU cao / HPA cham tran: Kiem tra `kubectl top pods -n plane`, tang `maxReplicas` hoac scale NodeGroup.")
+        if not hints:
+            hints.append("Kiem tra su kien chi tiet bang `kubectl get events -n plane --sort-by=.lastTimestamp`.")
+        return "[AIOps Analyzer] " + " | ".join(hints)
+
+    def push_external_alert(title, body):
+        discord_url = os.environ.get("DISCORD_WEBHOOK_URL", "").strip()
+        if discord_url:
+            try:
+                payload = json.dumps({"content": f"**{title}**\n{body}"}).encode("utf-8")
+                req = urllib.request.Request(discord_url, data=payload, headers={"Content-Type": "application/json"})
+                urllib.request.urlopen(req, timeout=5)
+            except Exception:
+                pass
+
+        tg_token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+        tg_chat = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+        if tg_token and tg_chat:
+            try:
+                payload = json.dumps({"chat_id": tg_chat, "text": f"{title}\n\n{body}"}).encode("utf-8")
+                req = urllib.request.Request(
+                    f"https://api.telegram.org/bot{tg_token}/sendMessage",
+                    data=payload, headers={"Content-Type": "application/json"}
+                )
+                urllib.request.urlopen(req, timeout=5)
+            except Exception:
+                pass
+
+    class Handler(BaseHTTPRequestHandler):
+        def _send(self, code, body, ctype="application/json"):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.end_headers()
+            self.wfile.write(body.encode("utf-8") if isinstance(body, str) else body)
+
+        def do_GET(self):
+            if self.path.startswith("/metrics"):
+                snap = inspect_cluster()
+                metrics = (
+                    f"# HELP aiops_unhealthy_pods Unhealthy pods in plane namespace\n"
+                    f"# TYPE aiops_unhealthy_pods gauge\n"
+                    f"aiops_unhealthy_pods {len(snap['anomalies'])}\n"
+                    f"# HELP aiops_incidents_total Total Alertmanager incidents analyzed\n"
+                    f"# TYPE aiops_incidents_total counter\n"
+                    f"aiops_incidents_total {len(INCIDENTS)}\n"
+                )
+                return self._send(200, metrics, "text/plain; version=0.0.4")
+            if "api/status" in self.path:
+                snap = inspect_cluster()
+                snap["recent_incidents"] = INCIDENTS[-10:][::-1]
+                return self._send(200, json.dumps(snap, ensure_ascii=False))
+            if "health" in self.path:
+                return self._send(200, '{"status":"ok"}')
+
+            snap = inspect_cluster()
+            rows = "".join(
+                f"<tr><td>{p['name']}</td><td>{p['phase']}</td><td>{'READY' if p['ready'] else 'NOT READY'}</td><td>{p['restarts']}</td><td>{p['node']}</td></tr>"
+                for p in snap["pods"]
+            )
+            inc_rows = "".join(
+                f"<div style='border-left:3px solid #38bdf8;padding:8px 12px;margin:8px 0;background:#0f172a'><b>{i['time']} - {i['title']}</b><br/><small>{i['diagnosis']}</small></div>"
+                for i in INCIDENTS[-8:][::-1]
+            ) or "<p style='color:#94a3b8'>Chua ghi nhan su co Alertmanager nao. He thong dang van hanh khoe manh!</p>"
+            html = f"""<!doctype html><html><head><meta charset='utf-8'><meta http-equiv='refresh' content='15'>
+            <title>Plane AIOps Guardian</title>
+            <style>body{{font-family:system-ui,sans-serif;background:#020617;color:#e2e8f0;padding:24px;max-width:1100px;margin:auto}}
+            table{{width:100%;border-collapse:collapse;margin-top:12px}}th,td{{border:1px solid #1e293b;padding:8px;text-align:left;font-size:13px}}
+            th{{background:#0f172a;color:#38bdf8}}.card{{background:#0b1120;border:1px solid #1e293b;border-radius:8px;padding:16px;margin-bottom:16px}}</style></head>
+            <body><h2>AIOps Kubernetes Guardian & Incident Analyzer</h2>
+            <div class='card'><b>AI Engine:</b> {snap['ai_mode']} | <b>Worker Nodes:</b> {snap['nodes_count']} | <b>Anomalies:</b> {len(snap['anomalies'])} | <b>Updated:</b> {snap['timestamp']}</div>
+            <div class='card'><h3>Phan tich Su co & Canh bao gan day</h3>{inc_rows}</div>
+            <div class='card'><h3>Trang thai Microservices (Namespace: {TARGET_NS})</h3><table><tr><th>Pod</th><th>Phase</th><th>Ready</th><th>Restarts</th><th>Node</th></tr>{rows}</table></div>
+            </body></html>"""
+            return self._send(200, html, "text/html; charset=utf-8")
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", 0))
+            raw = self.rfile.read(length).decode("utf-8") if length else "{}"
+            data = json.loads(raw)
+            alerts = data.get("alerts", [{"labels": {"alertname": "ManualTest"}, "annotations": {"summary": raw[:200]}}])
+            snap = inspect_cluster()
+            for a in alerts:
+                name = a.get("labels", {}).get("alertname", "Alert")
+                summary = a.get("annotations", {}).get("summary", name)
+                diagnosis = analyze_with_ai(f"{name}: {summary}", snap)
+                entry = {"time": snap["timestamp"], "title": f"[{a.get('status', 'firing').upper()}] {name}", "summary": summary, "diagnosis": diagnosis}
+                INCIDENTS.append(entry)
+                push_external_alert(entry["title"], f"{summary}\n{diagnosis}")
+            return self._send(200, '{"status":"analyzed"}')
+
+    if __name__ == "__main__":
+        HTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aiops-guardian
+  namespace: monitoring
+  labels:
+    app: aiops-guardian
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: aiops-guardian
+  template:
+    metadata:
+      labels:
+        app: aiops-guardian
+    spec:
+      serviceAccountName: aiops-guardian
+      containers:
+        - name: aiops
+          image: python:3.12-alpine
+          command: ["python", "/app/server.py"]
+          ports:
+            - containerPort: 8080
+              name: http
+          envFrom:
+            - secretRef:
+                name: aiops-secrets
+          volumeMounts:
+            - name: code
+              mountPath: /app
+          resources:
+            requests:
+              cpu: 25m
+              memory: 48Mi
+            limits:
+              cpu: 150m
+              memory: 128Mi
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+      volumes:
+        - name: code
+          configMap:
+            name: aiops-guardian-code
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: aiops-guardian
+  namespace: monitoring
+  labels:
+    app: aiops-guardian
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8080
+      targetPort: 8080
+      name: http
+  selector:
+    app: aiops-guardian
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: aiops-guardian-monitor
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  selector:
+    matchLabels:
+      app: aiops-guardian
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s

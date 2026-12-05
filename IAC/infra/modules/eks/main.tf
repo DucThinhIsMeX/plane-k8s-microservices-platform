@@ -46,3 +46,13 @@ resource "aws_eks_node_group" "this" {
     aws_eks_cluster.this
   ]
 }
+
+# Cho phép Pods bên trong container gọi EC2 IMDSv2 (LabRole) để External Secrets & S3 SDK chạy không cần Access Key tĩnh
+resource "terraform_data" "eks_nodes_imdsv2" {
+  triggers_replace = [aws_eks_node_group.this.id]
+
+  provisioner "local-exec" {
+    command     = "foreach ($id in ((aws ec2 describe-instances --region us-east-1 --filters 'Name=tag:eks:nodegroup-name,Values=${aws_eks_node_group.this.node_group_name}' 'Name=instance-state-name,Values=running' --query 'Reservations[*].Instances[*].InstanceId' --output text) -split '\\s+' | Where-Object { $_ })) { aws ec2 modify-instance-metadata-options --region us-east-1 --instance-id $id --http-put-response-hop-limit 2 --http-endpoint enabled | Out-Null }"
+    interpreter = ["powershell", "-Command"]
+  }
+}

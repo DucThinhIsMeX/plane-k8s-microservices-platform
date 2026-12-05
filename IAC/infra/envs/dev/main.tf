@@ -83,9 +83,9 @@ module "eks" {
   subnet_ids               = module.network.private_subnet_ids
   control_plane_subnet_ids = module.network.all_subnet_ids
   instance_types           = ["t3.medium"]
-  desired_size             = 2
-  min_size                 = 1
-  max_size                 = 3
+  desired_size             = 4
+  min_size                 = 2
+  max_size                 = 5
 
   depends_on = [module.edge]
 }

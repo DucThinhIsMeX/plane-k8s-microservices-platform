@@ -52,7 +52,7 @@ if ($InstallMonitoring) {
     Write-Host ">>> 7. Installing Prometheus & Grafana..." -ForegroundColor Cyan
     helm upgrade --install monitoring prometheus-community/kube-prometheus-stack `
         --namespace monitoring --create-namespace `
-        --set grafana.service.type=LoadBalancer
+        -f k8s/addons/monitoring-values.yaml --wait
 }
 
 Write-Host "`n============================================================" -ForegroundColor Green

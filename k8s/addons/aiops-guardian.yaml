@@ -238,10 +238,17 @@ data:
             return self._send(200, html, "text/html; charset=utf-8")
 
         def do_POST(self):
+            if "/webhook/alertmanager" not in self.path:
+                return self._send(404, '{"error":"endpoint not found"}')
             length = int(self.headers.get("Content-Length", 0))
             raw = self.rfile.read(length).decode("utf-8") if length else "{}"
-            data = json.loads(raw)
-            alerts = data.get("alerts", [{"labels": {"alertname": "ManualTest"}, "annotations": {"summary": raw[:200]}}])
+            try:
+                data = json.loads(raw)
+            except Exception:
+                return self._send(400, '{"error":"invalid json"}')
+            alerts = data.get("alerts")
+            if not isinstance(alerts, list):
+                return self._send(400, '{"error":"missing alerts array"}')
             snap = inspect_cluster()
             for a in alerts:
                 name = a.get("labels", {}).get("alertname", "Alert")

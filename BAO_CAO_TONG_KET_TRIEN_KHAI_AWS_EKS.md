@@ -96,3 +96,24 @@ Thư mục [k8s/](file:///c:/Users/Duc%20Thinh/Documents/Học%20tập/Đồ%20�
    - Benchmark 40 VUs trong 30 giây đạt thông lượng **4,012 requests (`~131.2 req/s`)**, độ trễ **`p(95) = 273.81ms`**, đồng thời kiểm chứng lớp bảo vệ **Rate Limiter (`HTTP 429`)** của Plane API và Caddy hoạt động đúng thiết kế.
 4. **Kiểm thử Chịu lỗi (Chaos Self-Healing & Zero-downtime):**
    - Xóa nóng đột ngột một Pod `plane-api` đang phục vụ trong khi liên tục gửi request kiểm tra mỗi giây tới AWS NLB: kết quả **`17 / 17 requests thành công HTTP 200` (`0` lỗi — `100% Zero-downtime`)**, Kubernetes lập tức khởi tạo Pod thay thế duy trì đủ số lượng mong muốn.
+
+---
+
+## 5. CÁC NÂNG CẤP MỞ RỘNG CHUẨN ENTERPRISE & TÍCH HỢP AIOPS
+
+Sau khi hoàn thiện nền tảng lõi, hệ thống tiếp tục được đầu tư nâng cấp toàn diện thêm **4 trụ cột triển khai cao cấp**:
+
+1. **PLG Observability Stack & Cảnh báo Tự động (Prometheus + Loki + Grafana + Alertmanager):**
+   - Triển khai **Loki + Promtail (`grafana/loki-stack`)** thu thập tập trung log từ toàn bộ 4 Worker Nodes đổ về Grafana datasource `Loki` ([loki-values.yaml](file:///c:/Users/Duc%20Thinh/Documents/Học%20tập/Đồ%20án%20chuyên%20ngành/robot-shop-devops-lab/k8s/addons/loki-values.yaml), [loki-datasource.yaml](file:///c:/Users/Duc%20Thinh/Documents/Học%20tập/Đồ%20án%20chuyên%20ngành/robot-shop-devops-lab/k8s/addons/loki-datasource.yaml)).
+   - Xây dựng **Custom Grafana Dashboard** ([plane-grafana-dashboard.yaml](file:///c:/Users/Duc%20Thinh/Documents/Học%20tập/Đồ%20án%20chuyên%20ngành/robot-shop-devops-lab/k8s/addons/plane-grafana-dashboard.yaml)) giám sát đồng thời Ready Pods, HPA Replicas, NGINX Ingress RPS, CPU/Memory và Live Logs.
+   - Thiết lập **PrometheusRule** (`PlanePodCrashLooping`, `PlanePodNotReady`, `PlaneHighCPUUsage`, `PlaneHPAMaxedOut`) nối thẳng tới Alertmanager Webhook.
+2. **Bảo mật HTTPS/TLS Tự động & Đủ bộ 8 Microservices:**
+   - Cài đặt **`cert-manager` (`v1.21.3`)** với `ClusterIssuer/letsencrypt-prod` (ACME HTTP-01 solver qua `sslip.io`), cấp chứng chỉ HTTPS hợp lệ (`READY=True`) cho `https://plane.98.95.15.140.sslip.io` và `https://aiops.98.95.15.140.sslip.io`.
+   - Bổ sung microservice thứ 8 **`plane-space`** (`/spaces/`) cùng ECR repository riêng (`plane-dev/plane-space`), hoàn thiện 100% bộ dịch vụ của Plane Community Edition.
+   - Khắc phục xung đột GitOps/HPA bằng cấu hình `ignoreDifferences` trên `/spec/replicas` trong [application.yaml](file:///c:/Users/Duc%20Thinh/Documents/Học%20tập/Đồ%20án%20chuyên%20ngành/robot-shop-devops-lab/k8s/99-argocd/application.yaml).
+3. **Lưu trữ Bền vững AWS EBS CSI (`ebs-gp3`):**
+   - Kích hoạt EKS Managed Add-on **`aws-ebs-csi-driver` (`v1.68.1-eksbuild.1`)** và `StorageClass/ebs-gp3` (GP3 mã hóa), cấp `PersistentVolumeClaim` **`2Gi`** (`Bound`) cho `plane-rabbitmq` với chiến lược `Recreate` tránh lỗi Multi-Attach.
+4. **Tích hợp AIOps trong Vận hành (`aiops-guardian`):**
+   - Triển khai dịch vụ **AIOps Guardian** ([aiops-guardian.yaml](file:///c:/Users/Duc%20Thinh/Documents/Học%20tập/Đồ%20án%20chuyên%20ngành/robot-shop-devops-lab/k8s/addons/aiops-guardian.yaml)) sử dụng ServiceAccount RBAC đọc trạng thái Pods, Events, HPA theo thời gian thực.
+   - Tiếp nhận webhook từ Alertmanager ([alertmanager-aiops-config.yaml](file:///c:/Users/Duc%20Thinh/Documents/Học%20tập/Đồ%20án%20chuyên%20ngành/robot-shop-devops-lab/k8s/addons/alertmanager-aiops-config.yaml)), hỗ trợ **Gemini LLM (`GEMINI_API_KEY`)** kết hợp bộ phân tích Kubernetes chẩn đoán nguyên nhân gốc rễ, xuất Prometheus metrics và sẵn sàng đẩy cảnh báo sang **Discord / Telegram**.
+

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Sync 6 Plane v1.5.0 Docker images into Amazon ECR from local machine.
+    Sync all 8 Plane v1.5.0 Docker images into Amazon ECR from local machine.
 #>
 param(
     [string]$Region = "us-east-1",
@@ -36,4 +36,4 @@ foreach ($svc in $ImageMap.Keys) {
     docker push $dst
 }
 
-Write-Host "[OK] Synced all 6 images to Amazon ECR successfully!" -ForegroundColor Green
+Write-Host "[OK] Synced all 8 images to Amazon ECR successfully!" -ForegroundColor Green

@@ -3,6 +3,8 @@ kind: Deployment
 metadata:
   name: plane-rabbitmq
   namespace: plane
+  annotations:
+    argocd.argoproj.io/sync-options: Replace=true
 spec:
   strategy:
     type: Recreate # Bắt buộc cho EBS ReadWriteOnce tránh lỗi Multi-Attach

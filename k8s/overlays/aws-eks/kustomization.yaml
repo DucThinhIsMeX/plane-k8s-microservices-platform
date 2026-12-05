@@ -7,3 +7,4 @@ resources:
 
 patches:
   - path: image-patch.yaml
+  - path: config-patch.yaml

@@ -1,7 +1,6 @@
-﻿<#
+<#
 .SYNOPSIS
-    Đồng bộ 6 Docker Images của Plane v1.5.0 vào Amazon ECR từ máy cá nhân.
-    Dùng khi chạy với AWS Learner Lab (Credential thay đổi mỗi phiên 4 giờ).
+    Sync 6 Plane v1.5.0 Docker images into Amazon ECR from local machine.
 #>
 param(
     [string]$Region = "us-east-1",
@@ -14,7 +13,7 @@ $ErrorActionPreference = "Stop"
 $AccountId = (aws sts get-caller-identity --query "Account" --output text)
 $Registry = "$AccountId.dkr.ecr.$Region.amazonaws.com"
 
-Write-Host ">>> Đăng nhập Amazon ECR: $Registry" -ForegroundColor Cyan
+Write-Host ">>> Logging into Amazon ECR: $Registry" -ForegroundColor Cyan
 aws ecr get-login-password --region $Region | docker login --username AWS --password-stdin $Registry
 
 $ImageMap = @{
@@ -35,4 +34,4 @@ foreach ($svc in $ImageMap.Keys) {
     docker push $dst
 }
 
-Write-Host "✅ Đã đồng bộ xong 6 images lên Amazon ECR!" -ForegroundColor Green
+Write-Host "[OK] Synced all 6 images to Amazon ECR successfully!" -ForegroundColor Green

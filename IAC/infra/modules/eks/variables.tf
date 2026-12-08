@@ -24,9 +24,9 @@ variable "control_plane_subnet_ids" {
 }
 
 variable "cluster_version" {
-  description = "Phien ban Kubernetes cho EKS"
+  description = "Phien ban Kubernetes cho EKS (Standard Support)"
   type        = string
-  default     = "1.31"
+  default     = "1.35"
 }
 
 variable "instance_types" {

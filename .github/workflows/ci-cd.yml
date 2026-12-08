@@ -90,7 +90,7 @@ jobs:
           exit-code: '0'
 
   # =========================================================================
-  # GIAI ĐOẠN 3: KIỂM THỬ KUSTOMIZE & SCHEMA KUBERNETES v1.31 (GITOPS CI)
+  # GIAI ĐOẠN 3: KIỂM THỬ KUSTOMIZE & SCHEMA KUBERNETES v1.35 (GITOPS CI)
   # =========================================================================
   k8s-gitops-validate:
     name: "3. Kustomize Build & Kubeconform Schema"
@@ -99,30 +99,36 @@ jobs:
       - name: 3.1. Checkout Source Code
         uses: actions/checkout@v4
 
-      - name: 3.2. Cài đặt Kubeconform kiểm tra chuẩn API EKS v1.31
+      - name: 3.2. Cài đặt Kubeconform kiểm tra chuẩn API EKS v1.35
         run: |
-          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz | tar xz
           sudo mv kubeconform /usr/local/bin/
 
-      - name: 3.3. Kiểm thử render & schema toàn bộ k8s/base và overlays/aws-eks
+      - name: 3.3. Kiểm thử render & schema toàn bộ k8s/base, overlays/aws-eks và addons
         run: |
           echo "=== Kiểm tra Kustomize Base ==="
-          kubectl kustomize k8s/base | kubeconform -kubernetes-version 1.31.0 -strict -ignore-missing-schemas -summary
+          kubectl kustomize k8s/base | kubeconform -kubernetes-version 1.35.0 -strict -ignore-missing-schemas -summary
           echo "=== Kiểm tra Kustomize AWS EKS Overlay ==="
-          kubectl kustomize k8s/overlays/aws-eks | kubeconform -kubernetes-version 1.31.0 -strict -ignore-missing-schemas -summary
+          kubectl kustomize k8s/overlays/aws-eks | kubeconform -kubernetes-version 1.35.0 -strict -ignore-missing-schemas -summary
+          echo "=== Kiểm tra Schema Manifests k8s/addons ==="
+          for f in k8s/addons/*.yaml; do
+            [[ "$f" == *-values.yaml ]] && continue
+            kubeconform -kubernetes-version 1.35.0 -strict -ignore-missing-schemas -summary "$f"
+          done
 
-      - name: 3.4. Xác thực ArgoCD Application & Helm Addon Values
+      - name: 3.4. Xác thực YAML ArgoCD Application & toàn bộ k8s/addons/*.yaml
         run: |
           python -c "
-          import yaml
-          for f in ['k8s/99-argocd/application.yaml', 'k8s/addons/ingress-nginx-values.yaml']:
+          import glob, yaml
+          files = ['k8s/99-argocd/application.yaml'] + sorted(glob.glob('k8s/addons/*.yaml'))
+          for f in files:
               with open(f, 'r', encoding='utf-8') as fh:
                   list(yaml.safe_load_all(fh))
               print(f'OK: {f}')
           "
 
   # =========================================================================
-  # GIAI ĐOẠN 4: ĐỒNG BỘ, QUÉT LỖ HỔNG & PUSH 6 IMAGES LÊN AMAZON ECR
+  # GIAI ĐOẠN 4: ĐỒNG BỘ, QUÉT LỖ HỔNG & PUSH 8 IMAGES LÊN AMAZON ECR
   # Kích hoạt khi bấm Run Workflow (sync_ecr=true) hoặc bật biến ENABLE_ECR_SYNC
   # =========================================================================
   ecr-sync-and-scan:
@@ -145,7 +151,7 @@ jobs:
       - name: 4.3. Đăng nhập Amazon ECR
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: 4.4. Pull, Quét lỗ hổng Trivy & Push 6 Microservices lên ECR
+      - name: 4.4. Pull, Quét lỗ hổng Trivy & Push 8 Microservices lên ECR
         env:
           TAG: ${{ inputs.image_tag || 'v1.5.0' }}
         run: |

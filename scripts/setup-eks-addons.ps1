@@ -43,9 +43,9 @@ kubectl get nodes -o wide
 Write-Host ">>> 2. Configuring AWS EBS CSI Driver & StorageClass (ebs-gp3)..." -ForegroundColor Cyan
 $existingAddons = (aws eks list-addons --cluster-name $ClusterName --region $Region --query "addons" --output text)
 if ($existingAddons -notmatch "aws-ebs-csi-driver") {
-    $roleArn = (aws iam get-role --role-name LabRole --query "Role.Arn" --output text)
-    aws eks create-addon --cluster-name $ClusterName --addon-name aws-ebs-csi-driver `
-        --service-account-role-arn $roleArn --region $Region | Out-Null
+    # Khong truyen --service-account-role-arn tren Learner Lab (khong co OIDC IRSA);
+    # EBS CSI Controller tu ke thua LabRole qua EC2 Node IMDSv2 (HopLimit = 2)
+    aws eks create-addon --cluster-name $ClusterName --addon-name aws-ebs-csi-driver --region $Region | Out-Null
     Write-Host "Waiting for aws-ebs-csi-driver add-on to become ACTIVE..."
     aws eks wait addon-active --cluster-name $ClusterName --addon-name aws-ebs-csi-driver --region $Region
 } else {

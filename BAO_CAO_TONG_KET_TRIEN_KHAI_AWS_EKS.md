@@ -22,7 +22,6 @@
 
 ### 2.1. Sơ đồ mô hình chức năng & luồng nghiệp vụ ứng dụng Plane
 
-*(Kế thừa và cập nhật từ bản thuyết minh kiến trúc theo thực tế triển khai đủ 8 microservices, RabbitMQ Broker và Amazon RDS PostgreSQL 16)*
 
 ```mermaid
 flowchart TB
@@ -161,7 +160,7 @@ flowchart LR
 | **Resilience** | HPA v2, PDB, NetworkPolicy | `plane-api` (`2–5` @ 75% CPU), `plane-frontend` (`2–5` @ 70% CPU), `plane-live` (`2–4` @ 75% CPU); `PDB minAvailable=1`; khóa ingress Redis/RabbitMQ. | [hpa.yaml](k8s/base/05-resilience/hpa.yaml), [network-policy.yaml](k8s/base/05-resilience/network-policy.yaml) |
 | **Observability** | `kube-prometheus-stack`, `loki-stack` | Prometheus (`retention: 24h`, `15s`), Grafana (`13.3.2`, LoadBalancer), Loki (`48h`, `isDefault: false`), Promtail DaemonSet, 7-panel Dashboard, 4 Alert rules. | [monitoring-values.yaml](k8s/addons/monitoring-values.yaml), [loki-values.yaml](k8s/addons/loki-values.yaml) |
 | **AIOps** | `aiops-guardian` (Python 3.12) | ClusterRole read-only; Gemini `gemini-3.5-flash-lite` (fallback `gemini-flash-lite-latest`, `gemini-2.5-flash-lite` + rule engine); Telegram Bot `@dacn_helper_bot`; `aiops-secrets` tạo ngoài Git. | [aiops-guardian.yaml](k8s/addons/aiops-guardian.yaml) |
-| **CI/CD** | GitHub Actions | 5 stages: `terraform-ci` → `devsecops-scan` (Flake8 + Trivy) → `k8s-gitops-validate` (Kustomize + Kubeconform) → `ecr-sync-and-scan` → `gitops-bump`. | [ci-cd.yml](.github/workflows/ci-cd.yml) |
+| **CI/CD (IaC & GitOps CI)** | GitHub Actions | Không build image từ `apps/`; kiểm chuẩn `IAC/` (`terraform fmt/validate`), `k8s/` (`Kustomize + Kubeconform + YAML addons`), quét cấu hình `Trivy` (`skip-dirs: apps`), lint cú pháp `apps/api` (`flake8`), và chỉ sync/quét CVE 8 image `makeplane/*` sang ECR + bump tag `[skip ci]` khi bật `sync_ecr=true`. | [ci-cd.yml](.github/workflows/ci-cd.yml) |
 
 ---
 
@@ -208,8 +207,7 @@ Quá trình triển khai được tôi thực hiện tuần tự từng lớp t�
 | **`ebs-csi-controller` `CrashLoopBackOff` (`InvalidIdentityToken`)** | Truyền `--service-account-role-arn LabRole` khiến EKS gắn annotation IRSA yêu cầu OIDC, nhưng AWS Learner Lab chặn OIDC Provider. | Cài lại add-on không truyền `--service-account-role-arn` để pod dùng Node IAM Role qua IMDSv2 (`HopLimit=2`), `plane-rabbitmq-pvc` chuyển `Bound`. |
 | **`plane-migrator` lỗi `relation "asset_entity_type_idx" already exists` & kẹt `Terminating`** | Migration `0103` (`atomic = False`) hết RAM ở mức `512Mi` tạo dở index trên RDS; xóa Job thủ công lúc ArgoCD sync gây deadlock với `argocd.argoproj.io/hook-finalizer`. | Nâng RAM limit `plane-migrator` lên `1024Mi`; chạy Pod tạm `postgres:16-alpine` dọn index dở trên RDS; patch gỡ `finalizers` (`null`) để ArgoCD tạo Job mới chạy `1/1 Completed`. |
 | **Grafana `CrashLoopBackOff` (`Only one datasource... default`)** | Chart `loki-stack` mặc định đặt `loki.isDefault: true`, đụng với Prometheus datasource cũng đặt `isDefault: true`. | Bổ sung `isDefault: false` vào [loki-values.yaml](k8s/addons/loki-values.yaml), `helm upgrade loki` và reset mật khẩu admin Grafana bằng `grafana cli`. |
-| **Lệch bảng mã UTF-8 trong patch Kustomize** | PowerShell `Get-Content -Raw` đọc theo Windows-1252 làm hỏng comment tiếng Việt trong `ingress-tls-patch.yaml`, khiến `kustomize build` lỗi ở ArgoCD. | Chuẩn hóa đọc/ghi UTF-8 no-BOM trong [setup-eks-addons.ps1](scripts/setup-eks-addons.ps1) và khôi phục encoding cho [ingress-tls-patch.yaml](k8s/overlays/aws-eks/ingress-tls-patch.yaml). |
-| **Màn hình `/god-mode` xoay khi mở bằng `http://` & API Gemini `404`/`503`** | Truy cập `http://` không chuyển hướng sang `https://` gây lệch cookie bảo mật; API key Gemini mới không hỗ trợ `gemini-2.5-flash`. | Bật `ssl-redirect: "true"` trên Ingress (`HTTP 308 → HTTPS`); nâng cấp [aiops-guardian.yaml](k8s/addons/aiops-guardian.yaml) dùng `gemini-3.5-flash-lite` kèm danh sách model fallback. |
+| **Lệch bảng mã UTF-8 trong patch Kustomize** | PowerShell `Get-Content -Raw` đọc theo Windows-1252 làm hỏng comment tiếng Việt trong `ingress-tls-patch.yaml`, khiến `kustomize build` lỗi ở ArgoCD. | Chuẩn hóa đọc/ghi UTF-8 no-BOM trong [setup-eks-addons.ps1](scripts/setup-eks-addons.ps1) và khôi phục encoding cho [ingress-tls-patch.yaml](k8s/overlays/aws-eks/ingress-tls-patch.yaml).
 
 ### 3.3. Kết quả kiểm chứng & Đánh giá định lượng
 

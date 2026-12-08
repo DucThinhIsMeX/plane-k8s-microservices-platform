@@ -1,4 +1,4 @@
-# Kích hoạt chứng chỉ HTTPS chuẩn Let's Encrypt thông qua cert-manager và tên miền sslip.io
+# KÃ­ch hoáº¡t chá»©ng chá»‰ HTTPS chuáº©n Let's Encrypt thÃ´ng qua cert-manager vÃ  tÃªn miá»n sslip.io
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -10,10 +10,10 @@ metadata:
 spec:
   tls:
     - hosts:
-        - plane.98.95.15.140.sslip.io
+        - plane.18.206.207.147.sslip.io
       secretName: plane-tls-cert
   rules:
-    - host: plane.98.95.15.140.sslip.io
+    - host: plane.18.206.207.147.sslip.io
       http:
         paths:
           - path: /live

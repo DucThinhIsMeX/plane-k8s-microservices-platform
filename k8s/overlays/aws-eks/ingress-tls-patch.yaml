@@ -1,4 +1,4 @@
-# KÃ­ch hoáº¡t chá»©ng chá»‰ HTTPS chuáº©n Let's Encrypt thÃ´ng qua cert-manager vÃ  tÃªn miá»n sslip.io
+# Kích hoạt chứng chỉ HTTPS chuẩn Let's Encrypt thông qua cert-manager và tên miền sslip.io
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

@@ -153,11 +153,12 @@ if ($nlbIp) {
         )
         foreach ($file in $filesToUpdate) {
             if (Test-Path $file) {
-                $content = Get-Content $file -Raw
+                $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+                $fullPath = (Resolve-Path $file).Path
+                $content = [System.IO.File]::ReadAllText($fullPath, $utf8NoBom)
                 $updated = [regex]::Replace($content, '(plane|aiops)\.\d{1,3}(?:\.\d{1,3}){3}\.sslip\.io', "`$1.$nlbIp.sslip.io")
                 if ($updated -ne $content) {
-                    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-                    [System.IO.File]::WriteAllText((Resolve-Path $file).Path, $updated, $utf8NoBom)
+                    [System.IO.File]::WriteAllText($fullPath, $updated, $utf8NoBom)
                     Write-Host "Updated sslip.io IP -> $nlbIp in $file" -ForegroundColor Yellow
                 }
             }

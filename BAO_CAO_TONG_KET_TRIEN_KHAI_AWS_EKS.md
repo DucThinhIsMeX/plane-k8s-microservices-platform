@@ -14,7 +14,7 @@
 
 - **Mục tiêu:** Tự chủ xây dựng và vận hành nền tảng triển khai ứng dụng microservices thực tế (**Plane v1.5.0**, phát triển từ project gốc `makeplane/plane`) trên **Amazon EKS** theo chuẩn Cloud-Native, DevSecOps và GitOps.
 - **Phạm vi công việc:** Thực hiện từ bước thiết kế mạng Multi-AZ VPC, khởi tạo cụm **Amazon EKS (`v1.35`)**, dịch vụ dữ liệu quản lý (**RDS PostgreSQL 16**, **Amazon S3**, **Amazon ECR**, **AWS Secrets Manager**), cài đặt **EBS CSI**, **NGINX Ingress (NLB)**, **cert-manager (HTTPS Let's Encrypt)**, **External Secrets Operator**, **ArgoCD**, bộ giám sát **PLG (Prometheus–Loki–Grafana)** đến tích hợp **AIOps (Gemini AI + Telegram)**.
-- **Kết quả đạt được:** Vận hành đồng bộ đủ **8 microservices** của Plane và **15 pods** thuộc hệ thống PLG/AIOps trên cụm EKS 4 nodes; chứng chỉ HTTPS hợp lệ; cảnh báo sự cố phân tích qua Gemini AI gửi về Telegram hoạt động End-to-End; kiểm chứng `HPA` tự co giãn `2 → 5` pods và chịu lỗi không gián đoạn (`17/17 HTTP 200`), đồng thời chuẩn hóa toàn bộ quy trình thành mã Terraform/PowerShell và dọn sạch `84` tài nguyên AWS sau kiểm thử.
+- **Kết quả đạt được:** Vận hành đồng bộ đủ **8 microservices** của Plane và **15 pods** thuộc hệ thống PLG/AIOps trên cụm EKS 4 nodes; chứng chỉ HTTPS hợp lệ; cảnh báo sự cố phân tích qua Gemini AI gửi về Telegram hoạt động End-to-End; kiểm chứng `HPA` tự co giãn `2 → 5` pods và chịu lỗi không gián đoạn (`17/17 HTTP 200`), đồng thời chuẩn hóa hạ tầng thành mã Terraform và dọn sạch `84` tài nguyên AWS sau kiểm thử.
 
 ---
 
@@ -153,7 +153,7 @@ flowchart LR
 
 | Lớp | Công cụ / Dịch vụ | Thông số cấu hình thực tế | File tham chiếu |
 | :--- | :--- | :--- | :--- |
-| **IaC & Scripts** | Terraform `v1.16.4`, PowerShell | 8 Terraform modules (`network`, `security`, `edge`, `eks`, `rds`, `s3-plane`, `ecr`, `secrets`); node group `4` `t3.medium` (`min=2`, `max=5`), IMDSv2 `HopLimit=2`. | [main.tf](IAC/infra/envs/dev/main.tf) |
+| **Infrastructure as Code (IaC)** | Terraform `v1.16.4` | 8 Terraform modules (`network`, `security`, `edge`, `eks`, `rds`, `s3-plane`, `ecr`, `secrets`); node group `4` `t3.medium` (`min=2`, `max=5`), IMDSv2 `HopLimit=2`. | [main.tf](IAC/infra/envs/dev/main.tf) |
 | **GitOps & K8s** | Kustomize, ArgoCD, `kubectl v1.36.1` | Kustomize `base` + `overlays/aws-eks`; ArgoCD Sync-Wave `-2` → `4`, `ServerSideApply=true`, `ignoreDifferences` trên `/spec/replicas`. | [application.yaml](k8s/99-argocd/application.yaml) |
 | **Routing & TLS** | `ingress-nginx`, `cert-manager v1.21.3` | 1 AWS NLB cho Plane & AIOps; domain `sslip.io` với `ClusterIssuer/letsencrypt-prod` (HTTP-01), bật `ssl-redirect: "true"`. | [ingress-tls-patch.yaml](k8s/overlays/aws-eks/ingress-tls-patch.yaml) |
 | **Persistence & Secrets** | `aws-ebs-csi-driver`, ESO `v2.15.0` | `StorageClass/ebs-gp3` mặc định, PVC `2Gi` cho RabbitMQ (`Recreate`); ESO v1 sync 11 keys từ `plane-dev/plane-runtime` vào `plane-secret`. | [external-secret.yaml](k8s/overlays/aws-eks/external-secret.yaml) |
@@ -195,7 +195,7 @@ Quá trình triển khai được tôi thực hiện tuần tự từng phần t
    - Cài đặt bộ giám sát **Prometheus + Grafana** ([monitoring-values.yaml](k8s/addons/monitoring-values.yaml)) và bộ thu thập nhật ký **Loki** ([loki-values.yaml](k8s/addons/loki-values.yaml)), sau đó nạp sẵn bảng theo dõi trực quan (Dashboard) và bộ quy tắc cảnh báo ([plane-alerts.yaml](k8s/addons/plane-alerts.yaml)).
    - Nạp trực tiếp API Key của **Gemini** và Token **Telegram Bot** từ máy cá nhân lên cụm (không đưa khóa bí mật lên Git), rồi triển khai dịch vụ **AIOps Guardian** để nhận cảnh báo từ Prometheus, nhờ AI phân tích nguyên nhân bằng tiếng Việt và gửi về Telegram.
    - Truy cập giao diện **Rancher Server** để kết nối quản lý cụm `plane-dev-eks`.
-   - Cuối cùng, tổng hợp toàn bộ thao tác thủ công trên thành bộ mã Terraform ([IAC/](IAC)) và các script PowerShell ([setup-eks-addons.ps1](scripts/setup-eks-addons.ps1), [cleanup-eks.ps1](scripts/cleanup-eks.ps1)) để có thể dựng lại hoặc dọn sạch môi trường nhanh chóng.
+   - Cuối cùng, tổng hợp toàn bộ cấu hình hạ tầng thành bộ mã Terraform ([IAC/](IAC)) để chuẩn hóa và dễ dàng tái lập hoặc dọn dẹp môi trường nhanh chóng.
 
 ### 3.2. Các lỗi thực tế gặp phải & Cách khắc phục khi tự triển khai
 
@@ -205,7 +205,7 @@ Quá trình triển khai được tôi thực hiện tuần tự từng phần t
 | **Pod quản lý ổ cứng (`ebs-csi-controller`) bị lỗi quyền** | Gắn nhầm cấu hình IRSA yêu cầu OIDC, trong khi tài khoản AWS Learner Lab không cho tạo OIDC Provider. | Cài lại add-on không dùng IRSA để Pod dùng trực tiếp quyền của Node (`LabRole`) thông qua `HopLimit = 2`. |
 | **Job nâng cấp DB (`plane-migrator`) hết RAM và bị kẹt khi xóa** | RAM giới hạn `512Mi` không đủ lúc tạo bảng dữ liệu; khi xóa thủ công lại bị kẹt móc chờ (`finalizer`) của ArgoCD. | Tăng RAM lên `1024Mi`, dọn bảng dữ liệu bị tạo dở trên RDS và gỡ `finalizer` để ArgoCD chạy lại Job thành công. |
 | **Grafana khởi động lỗi vì xung đột nguồn dữ liệu mặc định** | Cả Prometheus và Loki đều tự nhận làm nguồn dữ liệu mặc định (`isDefault: true`). | Chỉnh `isDefault: false` cho Loki trong [loki-values.yaml](k8s/addons/loki-values.yaml), nâng cấp lại Helm chart và đặt lại mật khẩu Grafana. |
-| **Lỗi font tiếng Việt khi cập nhật cấu hình qua PowerShell** | Script đọc/ghi file theo bảng mã mặc định của Windows làm hỏng comment tiếng Việt trong file YAML. | Chuẩn hóa script [setup-eks-addons.ps1](scripts/setup-eks-addons.ps1) đọc/ghi đúng chuẩn `UTF-8` không BOM. |
+| **Lỗi bảng mã UTF-8 trong file cấu hình Kustomize** | Chỉnh sửa file trên Windows làm sai lệch bảng mã ở phần chú thích tiếng Việt trong YAML, khiến ArgoCD đọc lỗi. | Chuyển đổi và lưu lại [ingress-tls-patch.yaml](k8s/overlays/aws-eks/ingress-tls-patch.yaml) theo đúng chuẩn `UTF-8` không BOM. |
 
 ### 3.3. Kết quả đạt được
 
@@ -218,6 +218,6 @@ Quá trình triển khai được tôi thực hiện tuần tự từng phần t
   - Gửi thử cảnh báo giả lập tới `AIOps Guardian` trả về `{"status":"analyzed"}`, **Gemini AI (`gemini-3.5-flash-lite`)** phân tích nguyên nhân bằng tiếng Việt và gửi thông báo thành công về Telegram Bot.
 - **Tự động co giãn & Tự phục hồi (HPA & Chaos Self-Healing):**
   - **Tự động co giãn (`HPA`):** Khi mô phỏng `80` người dùng truy cập đồng thời ([load-test-k6.js](scripts/load-test-k6.js)), `HPA` tự động tăng số Pod `plane-api` từ **`2 → 4 → 5` Pods** để chia tải.
-  - **Tự phục hồi (`Zero-downtime`):** Khi xóa đột ngột Pod `plane-api` đang phục vụ ([run-resilience-tests.ps1](scripts/run-resilience-tests.ps1)), Kubernetes tự khởi tạo Pod thay thế và toàn bộ **`17/17` truy vấn liên tục đều trả về `HTTP 200`** (không gián đoạn dịch vụ).
+  - **Tự phục hồi (`Zero-downtime`):** Khi xóa đột ngột Pod `plane-api` đang phục vụ, Kubernetes tự khởi tạo Pod thay thế và toàn bộ **`17/17` truy vấn liên tục đều trả về `HTTP 200`** (không gián đoạn dịch vụ).
 - **Dọn dẹp sạch tài nguyên AWS sau kiểm thử:**
-  - Chạy [cleanup-eks.ps1](scripts/cleanup-eks.ps1) kết hợp `terraform destroy` để gỡ bỏ hoàn toàn **`84` tài nguyên AWS** (EKS, RDS, EC2, Load Balancer, ổ đĩa, EIP, VPC, ECR, Secrets Manager), không để phát sinh chi phí dư thừa.
+  - Gỡ sạch toàn bộ tài nguyên trên Kubernetes (ArgoCD App, PVC, Helm releases, Load Balancer) rồi chạy `terraform destroy` để hủy hoàn toàn **`84` tài nguyên AWS** (EKS, RDS, EC2, Load Balancer, ổ đĩa, EIP, VPC, ECR, Secrets Manager), không để phát sinh chi phí dư thừa.

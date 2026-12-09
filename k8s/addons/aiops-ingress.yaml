@@ -10,10 +10,10 @@ spec:
   ingressClassName: nginx
   tls:
     - hosts:
-        - aiops.18.206.207.147.sslip.io
+        - aiops.100.62.248.238.sslip.io
       secretName: aiops-tls-cert
   rules:
-    - host: aiops.18.206.207.147.sslip.io
+    - host: aiops.100.62.248.238.sslip.io
       http:
         paths:
           - path: /

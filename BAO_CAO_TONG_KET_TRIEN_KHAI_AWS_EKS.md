@@ -86,8 +86,8 @@ flowchart TB
     subgraph GITOPS["1. Quy trình CI/CD DevSecOps & GitOps"]
         direction TB
         DEV["Kỹ sư DevOps"]
-        REPO["GitHub Repo (apps/, k8s/, IAC/)"]
-        GHA["GitHub Actions CI (5 Stages: Terraform, Flake8, Trivy, Kustomize, Kubeconform)"]
+        REPO["GitHub Repo (k8s/, IAC/)"]
+        GHA["GitHub Actions CI (5 Stages: Terraform, Trivy, Kustomize, Kubeconform, ECR Sync)"]
         ARGO["ArgoCD Controller (Sync-Wave -2 -> 4, Self-Heal)"]
         DEV -->|git push| REPO
         REPO --> GHA
@@ -160,7 +160,7 @@ flowchart LR
 | **Resilience** | HPA v2, PDB, NetworkPolicy | `plane-api` (`2–5` @ 75% CPU), `plane-frontend` (`2–5` @ 70% CPU), `plane-live` (`2–4` @ 75% CPU); `PDB minAvailable=1`; khóa ingress Redis/RabbitMQ. | [hpa.yaml](k8s/base/05-resilience/hpa.yaml), [network-policy.yaml](k8s/base/05-resilience/network-policy.yaml) |
 | **Observability** | `kube-prometheus-stack`, `loki-stack` | Prometheus (`retention: 24h`, `15s`), Grafana (`13.3.2`, LoadBalancer), Loki (`48h`, `isDefault: false`), Promtail DaemonSet, 7-panel Dashboard, 4 Alert rules. | [monitoring-values.yaml](k8s/addons/monitoring-values.yaml), [loki-values.yaml](k8s/addons/loki-values.yaml) |
 | **AIOps** | `aiops-guardian` (Python 3.12) | ClusterRole read-only; Gemini `gemini-3.5-flash-lite` (fallback `gemini-flash-lite-latest`, `gemini-2.5-flash-lite` + rule engine); Telegram Bot `@dacn_helper_bot`; `aiops-secrets` tạo ngoài Git. | [aiops-guardian.yaml](k8s/addons/aiops-guardian.yaml) |
-| **CI/CD (IaC & GitOps CI)** | GitHub Actions | Không build image từ `apps/`; kiểm chuẩn `IAC/` (`terraform fmt/validate`), `k8s/` (`Kustomize + Kubeconform + YAML addons`), quét cấu hình `Trivy` (`skip-dirs: apps`), lint cú pháp `apps/api` (`flake8`), và chỉ sync/quét CVE 8 image `makeplane/*` sang ECR + bump tag `[skip ci]` khi bật `sync_ecr=true`. | [ci-cd.yml](.github/workflows/ci-cd.yml) |
+| **CI/CD (IaC & GitOps CI)** | GitHub Actions | Không build image từ `apps/`; kiểm chuẩn `IAC/` (`terraform fmt/validate`), quét cấu hình `Trivy` (`skip-dirs: apps`), dựng & kiểm chuẩn `k8s/` (`Kustomize + Kubeconform + YAML addons`), và chỉ sync/quét CVE 8 image `makeplane/*` sang ECR + bump tag `[skip ci]` khi bật `sync_ecr=true`. | [ci-cd.yml](.github/workflows/ci-cd.yml) |
 
 ---
 

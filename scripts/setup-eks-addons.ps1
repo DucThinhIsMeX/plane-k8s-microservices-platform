@@ -41,7 +41,7 @@ aws eks update-kubeconfig --region $Region --name $ClusterName
 kubectl get nodes -o wide
 
 Write-Host ">>> 2. Configuring AWS EBS CSI Driver & StorageClass (ebs-gp3)..." -ForegroundColor Cyan
-$existingAddons = (aws eks list-addons --cluster-name $ClusterName --region $Region --query "addons" --output text)
+$existingAddons = ((aws eks list-addons --cluster-name $ClusterName --region $Region --query "addons" --output text) -join " ")
 if ($existingAddons -notmatch "aws-ebs-csi-driver") {
     # Khong truyen --service-account-role-arn tren Learner Lab (khong co OIDC IRSA);
     # EBS CSI Controller tu ke thua LabRole qua EC2 Node IMDSv2 (HopLimit = 2)

@@ -73,8 +73,8 @@ jobs:
           scan-type: 'config'
           scan-ref: '.'
           format: 'table'
-          severity: 'CRITICAL,HIGH'
-          exit-code: '0'
+          severity: 'CRITICAL'
+          exit-code: '1'
 
   # =========================================================================
   # GIAI ĐOẠN 3: KIỂM THỬ KUSTOMIZE & SCHEMA KUBERNETES v1.35 (GITOPS CI)
@@ -169,8 +169,8 @@ jobs:
         with:
           image-ref: "${{ env.ECR_REGISTRY }}/${{ env.ECR_PREFIX }}/ui:${{ inputs.image_tag || '1.6.3' }}"
           format: 'table'
-          severity: 'CRITICAL,HIGH'
-          exit-code: '0'
+          severity: 'CRITICAL'
+          exit-code: '1'
 
   # =========================================================================
   # GIAI ĐOẠN 5: CẬP NHẬT GITOPS TAG CHO ARGOCD (AUTO ROLLING UPDATE)

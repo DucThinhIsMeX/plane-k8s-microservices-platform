@@ -4,6 +4,7 @@ kind: Kustomization
 resources:
   - ../../base
   - datastore-pvcs.yaml
+  - external-secrets.yaml
 
 patches:
   - path: image-patch.yaml

@@ -83,29 +83,53 @@ resource "aws_route_table_association" "public_b" {
   route_table_id = aws_route_table.public.id
 }
 
-# Route table private: đi ra Internet qua AWS Managed NAT Gateway trong Public Subnet
+# Route table private: mỗi AZ có AWS Managed NAT Gateway riêng để loại bỏ SPOF
 resource "aws_route_table" "private" {
   vpc_id = aws_vpc.this.id
-  tags   = { Name = "${var.name}-rt-private" }
+  tags   = { Name = "${var.name}-rt-private-a" }
+}
+
+resource "aws_route_table" "private_b" {
+  vpc_id = aws_vpc.this.id
+  tags   = { Name = "${var.name}-rt-private-b" }
 }
 
 resource "aws_eip" "nat" {
   domain     = "vpc"
   depends_on = [aws_internet_gateway.this]
-  tags       = { Name = "${var.name}-nat-eip" }
+  tags       = { Name = "${var.name}-nat-eip-a" }
+}
+
+resource "aws_eip" "nat_b" {
+  domain     = "vpc"
+  depends_on = [aws_internet_gateway.this]
+  tags       = { Name = "${var.name}-nat-eip-b" }
 }
 
 resource "aws_nat_gateway" "this" {
   allocation_id = aws_eip.nat.id
   subnet_id     = aws_subnet.public.id
   depends_on    = [aws_internet_gateway.this]
-  tags          = { Name = "${var.name}-nat-gw" }
+  tags          = { Name = "${var.name}-nat-gw-a" }
+}
+
+resource "aws_nat_gateway" "this_b" {
+  allocation_id = aws_eip.nat_b.id
+  subnet_id     = aws_subnet.public_b.id
+  depends_on    = [aws_internet_gateway.this]
+  tags          = { Name = "${var.name}-nat-gw-b" }
 }
 
 resource "aws_route" "private_nat" {
   route_table_id         = aws_route_table.private.id
   destination_cidr_block = "0.0.0.0/0"
   nat_gateway_id         = aws_nat_gateway.this.id
+}
+
+resource "aws_route" "private_nat_b" {
+  route_table_id         = aws_route_table.private_b.id
+  destination_cidr_block = "0.0.0.0/0"
+  nat_gateway_id         = aws_nat_gateway.this_b.id
 }
 
 resource "aws_route_table_association" "private" {
@@ -115,7 +139,7 @@ resource "aws_route_table_association" "private" {
 
 resource "aws_route_table_association" "private_b" {
   subnet_id      = aws_subnet.private_b.id
-  route_table_id = aws_route_table.private.id
+  route_table_id = aws_route_table.private_b.id
 }
 
 # S3 Gateway Endpoint: miễn phí, traffic tới S3 (backup, layer image ECR) không đi qua NAT
@@ -123,7 +147,7 @@ resource "aws_vpc_endpoint" "s3" {
   vpc_id            = aws_vpc.this.id
   service_name      = "com.amazonaws.${var.region}.s3"
   vpc_endpoint_type = "Gateway"
-  route_table_ids   = [aws_route_table.private.id]
+  route_table_ids   = [aws_route_table.private.id, aws_route_table.private_b.id]
 
   tags = { Name = "${var.name}-s3-endpoint" }
 }

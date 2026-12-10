@@ -58,11 +58,18 @@ Write-Host ">>> 3. Updating Helm repositories..." -ForegroundColor Cyan
 if (-not $SkipMonitoring) {
     & $HelmExe repo add prometheus-community https://prometheus-community.github.io/helm-charts
     & $HelmExe repo add grafana https://grafana.github.io/helm-charts
+    & $HelmExe repo add external-secrets https://charts.external-secrets.io
 }
 & $HelmExe repo update
 
-Write-Host ">>> 4. Installing Metrics Server..." -ForegroundColor Cyan
+Write-Host ">>> 4. Installing Metrics Server & Cluster Autoscaler..." -ForegroundColor Cyan
 kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
+kubectl apply -f k8s/addons/cluster-autoscaler.yaml
+
+Write-Host ">>> 4b. Installing External Secrets Operator (AWS Secrets Manager sync)..." -ForegroundColor Cyan
+& $HelmExe upgrade --install external-secrets external-secrets/external-secrets `
+    --namespace external-secrets --create-namespace `
+    --set installCRDs=true --disable-openapi-validation --wait
 
 Write-Host ">>> 5. Installing NGINX Ingress Controller (AWS NLB)..." -ForegroundColor Cyan
 & $HelmExe upgrade --install ingress-nginx ingress-nginx/ingress-nginx `
@@ -80,16 +87,20 @@ Write-Host ">>> 7. Installing ArgoCD & Retail Store GitOps Application..." -Fore
     --namespace argocd --create-namespace `
     --set server.service.type=LoadBalancer --wait
 kubectl apply -f k8s/99-argocd/application.yaml
+kubectl apply -f k8s/99-argocd/addons-application.yaml
 
 if (-not $SkipMonitoring) {
     Write-Host ">>> 8. Installing PLG Observability (Prometheus, Grafana, Loki, ServiceMonitors, Alerts) & AIOps Guardian..." -ForegroundColor Cyan
     & $HelmExe upgrade --install monitoring prometheus-community/kube-prometheus-stack `
         --namespace monitoring --create-namespace `
-        -f k8s/addons/monitoring-values.yaml --wait
+        -f k8s/addons/monitoring-values.yaml `
+        --set prometheusOperator.admissionWebhooks.enabled=false `
+        --set prometheusOperator.tls.enabled=false `
+        --disable-openapi-validation --timeout 10m
 
     & $HelmExe upgrade --install loki grafana/loki-stack `
         --namespace monitoring `
-        -f k8s/addons/loki-values.yaml --wait
+        -f k8s/addons/loki-values.yaml --disable-openapi-validation --wait
 
     kubectl apply -f k8s/addons/loki-datasource.yaml
     kubectl apply -f k8s/addons/retail-grafana-dashboard.yaml

@@ -41,3 +41,7 @@ output "private_route_table_id" {
 output "nat_gateway_public_ip" {
   value = aws_eip.nat.public_ip
 }
+
+output "nat_gateway_b_public_ip" {
+  value = aws_eip.nat_b.public_ip
+}

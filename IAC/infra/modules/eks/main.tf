@@ -56,3 +56,16 @@ resource "terraform_data" "eks_nodes_imdsv2" {
     interpreter = ["powershell", "-Command"]
   }
 }
+
+# Bật thực thi eBPF NetworkPolicy trực tiếp trên AWS VPC CNI add-on
+resource "aws_eks_addon" "vpc_cni" {
+  cluster_name                = aws_eks_cluster.this.name
+  addon_name                  = "vpc-cni"
+  resolve_conflicts_on_create = "OVERWRITE"
+  resolve_conflicts_on_update = "OVERWRITE"
+  configuration_values = jsonencode({
+    enableNetworkPolicy = "true"
+  })
+
+  depends_on = [aws_eks_node_group.this]
+}

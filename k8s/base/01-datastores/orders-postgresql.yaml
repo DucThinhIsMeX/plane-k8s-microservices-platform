@@ -1,15 +1,4 @@
-apiVersion: v1
-kind: Secret
-metadata:
-  name: orders-db
-  namespace: retail
-  annotations:
-    argocd.argoproj.io/sync-wave: "0"
-type: Opaque
-data:
-  RETAIL_ORDERS_PERSISTENCE_USERNAME: "b3JkZXJz"
-  RETAIL_ORDERS_PERSISTENCE_PASSWORD: "cXo1T3BjcmxCN3luUlVkaA=="
----
+# Secret 'orders-db' được đồng bộ tự động từ AWS Secrets Manager qua External Secrets Operator (k8s/overlays/aws-eks/external-secrets.yaml)
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:

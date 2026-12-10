@@ -82,7 +82,7 @@ Prometheus · Alertmanager · Grafana · Loki · Promtail · AIOps Guardian"]
     USER -->|"HTTPS (:443)"| NLB
     NLB -->|"Cross-Zone TCP -> NodePort"| ING
     ING -->|"L7 TLS Termination -> :80"| RETAIL
-    ING -->|"L7 TLS Termination -> :8000"| MON
+    ING -->|"L7 TLS Termination -> :8080"| MON
     GH -.->|"Auto-Sync main"| ARGO
     ARGO -->|"Triển khai & Self-Heal"| RETAIL
     GHA -.->|"Sync 10 Images (sync_ecr=true)"| ECR
@@ -145,7 +145,17 @@ retail-dev/ui, catalog, carts, orders, checkout
 | **NAT & Định tuyến nội bộ** | `aws_nat_gateway`, `aws_vpc_endpoint` | **AWS Managed NAT Gateway** (`EIP: 34.234.125.145`) + **S3 VPC Gateway Endpoint**. | Thay thế hoàn toàn EC2 NAT/Bastion tự quản trị; pull image layer từ S3 nội bộ không qua NAT. | [main.tf](IAC/infra/modules/network/main.tf) |
 | **Cụm Kubernetes** | Module `eks` (`retail-dev-eks`) | **Amazon EKS `v1.35`**, Managed Node Group `4 x t3.medium` (`min = 2`, `max = 5`, `ON_DEMAND`), đặt hoàn toàn trong Private Subnets. | AWS quản lý 24/7 Control Plane (`kube-apiserver`, `etcd`); loại bỏ hoàn toàn EC2 Rancher Server. | [main.tf](IAC/infra/modules/eks/main.tf) |
 | **Bảo mật Node IAM** | `terraform_data.eks_nodes_imdsv2` | Bật EC2 IMDSv2 với `http_put_response_hop_limit = 2`, gắn IAM Node Role. | Cho phép Pod bên trong container sử dụng quyền IAM của Node (pull ECR, tạo EBS) không cần Access Key tĩnh. | [main.tf](IAC/infra/modules/eks/main.tf) |
-| **Container Registry** | Module `ecr` (`retail-dev/*`) | `10` Private Repositories (`image_tag_mutability = IMMUTABLE`, `scan_on_push = true`, AES256, giữ `10` images gần nhất). | Cô lập toàn bộ image ứng dụng và datastore khỏi phụ thuộc mạng ngoài; chống ghi đè tag. | [main.tf](IAC/infra/envs/dev/main.tf) |
+| **Container Registry** | Module `ecr` (`retail-dev/*`) | `10` Private Repositories (`image_tag_mutability = IMMUTABLE`, `scan_on_push = true`, mã hóa AES256, Lifecycle giữ `15` images mới nhất). | Cô lập toàn bộ image ứng dụng và datastore khỏi phụ thuộc mạng ngoài; chống ghi đè tag. | [main.tf](IAC/infra/modules/ecr/main.tf) |
+
+**Giải thích các lựa chọn thiết kế hạ tầng:**
+
+- **Vì sao tách Public Subnet và Private Subnet?** Chỉ những thành phần bắt buộc phải giao tiếp trực tiếp với Internet (AWS NLB, NAT Gateway) mới nằm ở Public Subnet. Toàn bộ Worker Node và Pod nằm trong Private Subnet, không có Public IP, nên không thể bị truy cập trực tiếp từ Internet — giảm tối đa bề mặt tấn công.
+- **Vì sao gắn tag `kubernetes.io/role/elb = 1` (Public) và `kubernetes.io/role/internal-elb = 1` (Private)?** Đây là cơ chế để AWS tự chọn đúng subnet khi Kubernetes tạo Load Balancer: Service `type: LoadBalancer` dạng `internet-facing` sẽ được đặt vào subnet có tag `elb` (Public), còn Load Balancer nội bộ đặt vào subnet có tag `internal-elb` (Private). Thiếu tag này, NLB không xác định được subnet để khởi tạo.
+- **Vì sao dùng AWS Managed NAT Gateway thay vì máy EC2 NAT/Bastion?** Node trong Private Subnet vẫn cần kết nối ra ngoài (gọi Let's Encrypt, Gemini API, Telegram API, tải image public). NAT Gateway do AWS vận hành, tự mở rộng băng thông, không cần vá hệ điều hành hay quản trị SSH như một máy EC2 tự dựng. Private Route Table định tuyến `0.0.0.0/0` về NAT Gateway.
+- **Vì sao thêm S3 VPC Gateway Endpoint?** Amazon ECR lưu các layer của image trên Amazon S3. Gateway Endpoint giúp lưu lượng pull image từ Node tới S3 đi hoàn toàn trong mạng nội bộ AWS, không đi qua NAT Gateway, nên nhanh hơn và không phát sinh phí xử lý dữ liệu qua NAT.
+- **Vì sao chọn `4 x t3.medium` (`min 2`, `max 5`)?** Mỗi node có `2` vCPU / `4` GiB RAM, tổng cộng `8` vCPU / `16` GiB — đủ chứa `12` Pod của `retail` cùng các add-on (ingress-nginx, cert-manager, ArgoCD, PLG, EBS CSI) và còn dư để HPA tăng Pod. Node Group trải trên 2 Private Subnet ở 2 AZ để một AZ gặp sự cố vẫn còn node phục vụ; `max = 5` đặt trần chi phí.
+- **Vì sao bật IMDSv2 với `HopLimit = 2`?** Mặc định IMDSv2 chỉ cho phép `1` bước mạng (hop), nên tiến trình chạy trong container (cách Node thêm 1 hop) không đọc được thông tin IAM của Node. Nâng lên `2` cho phép các Pod hệ thống như EBS CSI Driver sử dụng quyền IAM của Node để tạo ổ EBS mà không phải lưu Access Key tĩnh trong cluster.
+- **Vì sao ECR bật `IMMUTABLE`, `scan_on_push` và Lifecycle `15` images?** `IMMUTABLE` cấm ghi đè một tag đã tồn tại (ví dụ `:1.6.3`), đảm bảo phiên bản đang chạy không thể bị thay thế âm thầm; `scan_on_push` tự quét lỗ hổng CVE mỗi khi đẩy image; Lifecycle Policy chỉ giữ `15` image mới nhất mỗi repository để kiểm soát dung lượng lưu trữ.
 
 ---
 
@@ -173,7 +183,7 @@ ssl-redirect: true"| ROUTES{"Host-based Routing"}
 
     ROUTES -->|"shop.34.198.4.145.sslip.io"| SVC_UI["Service ui :80
 (Namespace retail)"]
-    ROUTES -->|"aiops.34.198.4.145.sslip.io"| SVC_AI["Service aiops-guardian :8000
+    ROUTES -->|"aiops.34.198.4.145.sslip.io"| SVC_AI["Service aiops-guardian :8080
 (Namespace monitoring)"]
     ROUTES -->|"/.well-known/acme-challenge/*"| CM["cert-manager (HTTP-01)
 ClusterIssuer letsencrypt-prod"]
@@ -186,7 +196,15 @@ ClusterIssuer letsencrypt-prod"]
   - **Tầng 2 — NGINX Ingress Controller (Layer 7):** Triển khai `replicaCount: 2` nằm ở `2` AZ (`us-east-1a` & `us-east-1b`), giữ nhiệm vụ TLS Termination, ép chuyển hướng `HTTP -> HTTPS` (`ssl-redirect: "true"`) và định tuyến theo tên miền (`Host`).
 - **Domain động & Chứng chỉ số tự động:**
   - Sử dụng dịch vụ DNS `sslip.io` phân giải trực tiếp `shop.34.198.4.145.sslip.io` và `aiops.34.198.4.145.sslip.io` về IP công khai của NLB.
-  - **cert-manager** dùng `ClusterIssuer/letsencrypt-prod` (ACME HTTP-01) ([cert-manager-issuers.yaml](k8s/addons/cert-manager-issuers.yaml)) cấp và gia hạn tự động 2 chứng chỉ `retail-tls-cert` ([ingress-tls-patch.yaml](k8s/overlays/aws-eks/ingress-tls-patch.yaml)) và `aiops-tls-cert` ([aiops-ingress.yaml](k8s/addons/aiops-ingress.yaml)).
+  - **cert-manager** dùng `ClusterIssuer/letsencrypt-prod` (ACME HTTP-01) ([cert-manager-issuers.yaml](k8s/addons/cert-manager-issuers.yaml)) cấp và gia hạn tự động 2 chứng chỉ `retail-tls-cert` ([ingress-tls-patch.yaml](k8s/overlays/aws-eks/ingress-tls-patch.yaml)) và `aiops-tls-cert` ([aiops-ingress.yaml](k8s/addons/aiops-ingress.yaml)). Ingress chỉ cần khai báo annotation `cert-manager.io/cluster-issuer: "letsencrypt-prod"` và khối `tls` là cert-manager tự xin chứng chỉ.
+
+**Giải thích các lựa chọn thiết kế:**
+
+- **Vì sao vẫn cần AWS NLB khi phía sau đã có NGINX?** Worker Node nằm trong Private Subnet, không có IP công khai. NLB là điểm vào duy nhất từ Internet, đồng thời health-check và chia kết nối đều cho các Node ở cả 2 AZ (`cross-zone`). NGINX đảm nhiệm phần Layer 7 (giải mã TLS, đọc tên miền, chọn Service đích). Hai tầng làm hai việc khác nhau, không trùng lặp.
+- **Vì sao chọn NLB (Layer 4) thay vì ALB (Layer 7)?** NLB chuyển tiếp nguyên gói TCP, để NGINX giữ toàn quyền xử lý TLS và định tuyến bằng tài nguyên `Ingress` chuẩn của Kubernetes (manifest không phụ thuộc vào nhà cung cấp cloud). NLB cũng có độ trễ thấp và địa chỉ IP ổn định, thuận tiện gắn với domain `sslip.io`.
+- **Vì sao NGINX chạy `2` replica?** Nếu chỉ có 1 Pod NGINX, sự cố của Pod đó hoặc Node chứa nó sẽ làm sập toàn bộ lối vào hệ thống. `2` replica nằm ở 2 AZ loại bỏ điểm lỗi đơn (Single Point of Failure).
+- **Vì sao dùng `sslip.io`?** Đây là dịch vụ DNS wildcard tự phân giải tên miền có chứa IP (ví dụ `shop.34.198.4.145.sslip.io` → `34.198.4.145`), nên không cần mua và cấu hình domain riêng nhưng vẫn là tên miền hợp lệ để Let's Encrypt cấp chứng chỉ.
+- **Vì sao dùng ACME HTTP-01 và `ssl-redirect: "true"`?** Với HTTP-01, Let's Encrypt xác minh quyền sở hữu domain bằng cách gọi `http://<domain>/.well-known/acme-challenge/...`; cert-manager tự tạo Pod và Ingress tạm để trả lời, không cần quyền chỉnh sửa DNS. Annotation `nginx.ingress.kubernetes.io/ssl-redirect: "true"` buộc mọi truy cập HTTP chuyển sang HTTPS (mã `308`) để dữ liệu người dùng luôn được mã hóa. Chứng chỉ Let's Encrypt có hạn `90` ngày và được cert-manager tự gia hạn trước khi hết hạn.
 
 ---
 
@@ -228,11 +246,11 @@ Redis 6.0-alpine")]
 
 | Service | Ngôn ngữ / Công nghệ | Cổng | `Requests` → `Limits` (CPU · RAM) | Datastore độc lập & Lưu trữ | HPA (`autoscaling/v2`) & PDB | NetworkPolicy cô lập |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`ui`** | Java Spring Boot (`:1.6.3`) | `:80 -> :8080` | Req `150m` · `384Mi`<br>Lim `500m` · `512Mi` | Stateless (BFF / Gateway nội bộ) | HPA `2–5` Pods · `70%` (`105m`/Pod)<br>PDB `minAvailable: 1` | Chỉ nhận từ `ingress-nginx` & `monitoring`; chỉ gọi `4` backend services + DNS. |
-| **`catalog`** | Go (`:1.6.3`) | `:80 -> :8080` | Req `100m` · `128Mi`<br>Lim `400m` · `256Mi` | **MySQL 8.0** (PVC `2Gi`, `subPath: mysql`; DB Req `100m`/`256Mi`) | HPA `2–5` Pods · `75%` (`75m`/Pod)<br>PDB `minAvailable: 1` | `catalog` chỉ nhận từ `ui` & `monitoring`; `catalog-mysql` chỉ nhận `:3306` từ `catalog`. |
-| **`carts`** | Java Spring Boot (`:1.6.3`) | `:80 -> :8080` | Req `150m` · `384Mi`<br>Lim `500m` · `512Mi` | **DynamoDB Local `1.25.1`** (DB Req `100m`/`256Mi`) | HPA `1–4` Pods · `75%` (`112.5m`/Pod) | `carts` chỉ nhận từ `ui` & `monitoring`; `carts-dynamodb` chỉ nhận `:8000` từ `carts`. |
-| **`orders`** | Java Spring Boot (`:1.6.3`) | `:80 -> :8080` | Req `150m` · `384Mi`<br>Lim `500m` · `512Mi` | **PostgreSQL 16.1** (`2Gi`, `100m`/`192Mi`) + **RabbitMQ 3** (`2Gi`, `100m`/`256Mi`) | HPA `1–4` Pods · `75%` (`112.5m`/Pod) | `orders` chỉ nhận từ `ui`, `checkout`, `monitoring`; DB/Broker chỉ nhận từ `orders`. |
-| **`checkout`** | Node.js (`:1.6.3`) | `:80 -> :8080` | Req `100m` · `128Mi`<br>Lim `300m` · `256Mi` | **Redis `6.0-alpine`** (DB Req `50m`/`64Mi`) | HPA `1–4` Pods · `75%` (`75m`/Pod) | `checkout` chỉ nhận từ `ui` & `monitoring`; chỉ gọi `checkout-redis:6379` và `orders:80`. |
+| **`ui`** | Java Spring Boot (`:1.6.3`) | `:80 -> :8080` | Req `150m` · `384Mi`<br>Lim `500m` · `512Mi` | Stateless (BFF / Gateway nội bộ) | HPA `2–5` Pods · `70%` (`105m`/Pod)<br>PDB `minAvailable: 1` | `ui-policy` mở Ingress/Egress vì phải nhận traffic từ `ingress-nginx` (namespace khác) và gọi tới `4` backend. |
+| **`catalog`** | Go (`:1.6.3`) | `:80 -> :8080` | Req `100m` · `128Mi`<br>Lim `400m` · `256Mi` | **MySQL 8.0** (PVC `2Gi`, `subPath: mysql`; DB Req `100m`/`256Mi`) | HPA `2–5` Pods · `75%` (`75m`/Pod)<br>PDB `minAvailable: 1` | `catalog` chỉ nhận `:8080` từ `ui` & namespace `monitoring`; `catalog-mysql` chỉ nhận `:3306` từ `catalog`. |
+| **`carts`** | Java Spring Boot (`:1.6.3`) | `:80 -> :8080` | Req `150m` · `384Mi`<br>Lim `500m` · `512Mi` | **DynamoDB Local `1.25.1`** (DB Req `100m`/`256Mi`) | HPA `1–4` Pods · `75%` (`112.5m`/Pod) | `carts` chỉ nhận `:8080` từ `ui` & namespace `monitoring`; `carts-dynamodb` chỉ nhận `:8000` từ `carts`. |
+| **`orders`** | Java Spring Boot (`:1.6.3`) | `:80 -> :8080` | Req `150m` · `384Mi`<br>Lim `500m` · `512Mi` | **PostgreSQL 16.1** (`2Gi`, `100m`/`192Mi`) + **RabbitMQ 3** (`2Gi`, `100m`/`256Mi`) | HPA `1–4` Pods · `75%` (`112.5m`/Pod) | `orders` chỉ nhận `:8080` từ `ui`, `checkout` & namespace `monitoring`; `orders-postgresql` chỉ nhận `:5432`, `orders-rabbitmq` chỉ nhận `:5672`/`:15672` từ `orders`. |
+| **`checkout`** | Node.js (`:1.6.3`) | `:80 -> :8080` | Req `100m` · `128Mi`<br>Lim `300m` · `256Mi` | **Redis `6.0-alpine`** (DB Req `50m`/`64Mi`) | HPA `1–4` Pods · `75%` (`75m`/Pod) | `checkout` chỉ nhận `:8080` từ `ui` & namespace `monitoring`; `checkout-redis` chỉ nhận `:6379` từ `checkout`. |
 
 - **Giải thích cơ chế tính và lý do chọn ngưỡng HPA (`70%` / `75%`) & Tài nguyên Pod:**
   - **Cơ sở tính toán của Kubernetes HPA (`averageUtilization`):** Tỷ lệ `%` của HPA **không tính trên tổng CPU của Worker Node hay `limits`**, mà tính trên **`resources.requests.cpu`** của mỗi Pod. Ví dụ: `ui` có `requests.cpu = 150m` với ngưỡng `70%` nghĩa là HPA kích hoạt scale-out khi mức tiêu thụ trung bình vượt **`105m` (`0.105` vCPU)/Pod**; `catalog` và `checkout` có `requests.cpu = 100m` với ngưỡng `75%` tương ứng **`75m`/Pod**; `carts` và `orders` (`150m`) tương ứng **`112.5m`/Pod**.
@@ -241,7 +259,18 @@ Redis 6.0-alpine")]
     1. **Ưu tiên tuyến đầu (`ui`):** `ui` nhận toàn bộ traffic từ Ingress và đóng vai trò BFF điều phối 4 backend, nên đặt `minReplicas = 2`, `PDB minAvailable = 1` và ngưỡng scale sớm hơn (`70%` = `105m`) để tránh thắt cổ chai ở tầng tiếp nhận.
     2. **Dự phòng khoảng đệm khởi động (`25%–30%`):** Khi tải vượt `75%` của `requests` (`75m–112.5m`), Pod vẫn còn dư dải CPU kéo dài lên tới `limits` (`300m–500m`) để phục vụ request trong lúc Pod mới đang boot/warm-up JVM, không bị nghẽn đột ngột.
     3. **Chống scale nhiễu (Flapping) & vừa quỹ node `4 x t3.medium`:** Mức CPU nền lúc nhàn rỗi đo thực tế đạt `1%–8%`; ngưỡng `70%–75%` giúp không scale nhầm khi có dao động nhỏ, đồng thời tổng tài nguyên khi scale lên trần (`maxReplicas = 4–5`) vẫn nằm gọn trong năng lực của cụm `4` node `t3.medium` (`8` vCPU, `16` GiB RAM).
-- **Lưu trữ bền vững (`StorageClass/ebs-gp3`):** Thay thế `emptyDir` trong `base` bằng **AWS EBS `gp3`** qua Kustomize Strategic Merge Patch (`emptyDir: null` + `persistentVolumeClaim`) tại [storage-pvc-patch.yaml](k8s/overlays/aws-eks/storage-pvc-patch.yaml) và [datastore-pvcs.yaml](k8s/overlays/aws-eks/datastore-pvcs.yaml), gắn `subPath` để tránh xung đột thư mục `lost+found` trên phân vùng `ext4`.
+- **Thiết kế 11 NetworkPolicy ([network-policies.yaml](k8s/base/04-resilience/network-policies.yaml)) và lý do:**
+  - **`deny-all` (1 policy):** Chặn mặc định toàn bộ lưu lượng vào/ra của mọi Pod trong namespace `retail`. Mọi kết nối chỉ được phép khi có policy riêng mở ra (nguyên tắc whitelist).
+  - **5 policy cho 5 microservice + 5 policy cho 5 datastore:** Mỗi policy chọn Pod theo cặp label `app.kubernetes.io/name` + `app.kubernetes.io/component` và chỉ mở đúng cổng cần thiết. Mỗi database/broker **chỉ nhận kết nối từ đúng service sở hữu nó** — ví dụ `orders` không thể kết nối tới MySQL của `catalog`. Đây là cách hiện thực nguyên tắc **Database-per-Service ở tầng mạng**, không chỉ ở tầng ứng dụng.
+  - **Mở cho namespace `monitoring` vào cổng `:8080`:** Để Prometheus thu thập metrics của 4 backend service; namespace `monitoring` không được phép truy cập trực tiếp vào các database.
+  - **Chiều Egress để mở (`egress: - {}`):** Để Pod phân giải tên miền qua CoreDNS (namespace `kube-system`) và gọi sang service khác; việc kiểm soát được đặt ở phía nhận (Ingress) của từng đích, nên mỗi kết nối vẫn phải khớp whitelist của Pod đích.
+- **Health Check (Probe) để Kubernetes tự phục hồi:** Nhóm Java dùng `readinessProbe` `/actuator/health/readiness` (`initialDelaySeconds: 15`) và `livenessProbe` `/actuator/health/liveness` (`initialDelaySeconds: 30`); `catalog` và `checkout` dùng `/health` (`10s` / `20s`). Readiness quyết định Pod có được nhận traffic hay không (Pod chưa sẵn sàng bị loại khỏi Service), Liveness quyết định Pod có bị khởi động lại hay không. Nhóm Java có thời gian chờ dài hơn vì JVM khởi động chậm hơn Go/Node.js — đặt quá ngắn sẽ khiến Pod bị kill khi chưa kịp khởi động xong.
+- **PodDisruptionBudget `minAvailable: 1` cho `ui` và `catalog`:** Khi nâng cấp hoặc thay thế Node, Kubernetes chỉ được phép di dời Pod nếu vẫn còn ít nhất `1` Pod đang chạy. Áp dụng cho `ui` (lối vào duy nhất) và `catalog` (trang chủ hiển thị danh mục sản phẩm) — hai service có `minReplicas = 2`.
+- **Lưu trữ bền vững (`StorageClass/ebs-gp3`):** Thay thế `emptyDir` trong `base` bằng **AWS EBS `gp3`** qua Kustomize Strategic Merge Patch (`emptyDir: null` + `persistentVolumeClaim`) tại [storage-pvc-patch.yaml](k8s/overlays/aws-eks/storage-pvc-patch.yaml) và [datastore-pvcs.yaml](k8s/overlays/aws-eks/datastore-pvcs.yaml).
+  - **Vì sao cần?** `emptyDir` bị xóa khi Pod bị xóa/di chuyển sang node khác → mất toàn bộ dữ liệu sản phẩm, đơn hàng, hàng đợi. EBS là ổ đĩa mạng tồn tại độc lập với Pod, gắn lại vào Pod mới khi Pod được tạo lại.
+  - **Chỉ 3 datastore dùng EBS** (`catalog-mysql`, `orders-postgresql`, `orders-rabbitmq`) vì đây là dữ liệu cần giữ lâu dài (danh mục, đơn hàng, message chưa xử lý). `checkout-redis` là cache phiên thanh toán ngắn hạn và `carts-dynamodb` là DynamoDB Local phục vụ giỏ hàng nên không gắn ổ bền vững.
+  - **Vì sao dùng `subPath`?** Ổ EBS định dạng `ext4` luôn có sẵn thư mục `lost+found` ở gốc; MySQL từ chối khởi tạo vào thư mục dữ liệu không rỗng. `subPath: mysql` / `subPath: mnesia` cho database ghi vào thư mục con sạch.
+  - **Vì sao chọn `gp3`?** `gp3` cho hiệu năng nền `3000` IOPS bất kể dung lượng và có giá thấp hơn `gp2`; dung lượng `2Gi` đủ cho dữ liệu mẫu của ứng dụng.
 
 ---
 
@@ -292,6 +321,21 @@ retail-ingress + TLS Cert
 - **Kustomize Overlay ([kustomization.yaml](k8s/overlays/aws-eks/kustomization.yaml)):** Kế thừa toàn bộ `k8s/base`, áp dụng 3 bản vá riêng cho môi trường AWS EKS: đổi toàn bộ 10 image sang Amazon ECR (`image-patch.yaml`), gắn 3 ổ EBS `gp3` (`datastore-pvcs.yaml` + `storage-pvc-patch.yaml`), và gắn TLS + domain `sslip.io` (`ingress-tls-patch.yaml`).
 - **ArgoCD Application ([application.yaml](k8s/99-argocd/application.yaml)):** Theo dõi `k8s/overlays/aws-eks` trên nhánh `main`, bật `automated` (`prune: true`, `selfHeal: true`), `ServerSideApply=true`, và cấu hình `ignoreDifferences` trên `/spec/replicas` của `Deployment` để không xung đột với `HPA` khi tự động co giãn số Pod.
 
+**Giải thích các lựa chọn thiết kế CI/CD & GitOps:**
+
+- **Vì sao CI không build image mà tập trung kiểm chuẩn hạ tầng & manifest?** Ứng dụng sử dụng image chính thức `v1.6.3` do AWS phát hành, nên phần do nhóm tự viết là mã hạ tầng (`IAC/`) và manifest (`k8s/`). CI kiểm tra sớm (Shift-left) hai phần này: lỗi cú pháp Terraform, YAML sai schema Kubernetes `v1.35` hay cấu hình bảo mật kém bị phát hiện ngay trên GitHub, trước khi ArgoCD đồng bộ xuống cluster.
+- **Trivy đặt `exit-code: '0'`:** Trivy báo cáo đầy đủ các lỗi cấu hình mức `CRITICAL`/`HIGH` trong log pipeline nhưng không chặn pipeline, vì một số cảnh báo xuất phát từ manifest gốc của nhà phát hành; nhóm dùng kết quả để rà soát và cải thiện dần.
+- **Vì sao commit bump tag có `[skip ci]`?** Stage 5 do bot tự commit lên `main`; nếu không có `[skip ci]`, commit này lại kích hoạt pipeline, tạo vòng lặp vô hạn.
+- **Vì sao Sync-Wave sắp xếp theo thứ tự `0 → 4`?** Thứ tự bám theo quan hệ phụ thuộc giữa các thành phần:
+  - **Wave 0** — Datastore, PVC và NetworkPolicy tạo trước: microservice vừa khởi động sẽ kết nối database ngay, nếu database chưa có sẽ lỗi và restart liên tục; NetworkPolicy có trước giúp Pod sinh ra đã nằm trong vùng bảo vệ.
+  - **Wave 1** — `catalog`, `carts`, `orders` chỉ phụ thuộc database của riêng chúng.
+  - **Wave 2** — `checkout` gọi `orders` khi tạo đơn, nên chạy sau `orders`.
+  - **Wave 3** — `ui` gọi cả 4 backend, nên chạy sau cùng trong nhóm ứng dụng.
+  - **Wave 4** — Ingress, HPA, PDB: chỉ mở cửa nhận traffic từ Internet khi toàn bộ backend đã sẵn sàng.
+- **Vì sao bật `prune: true` và `selfHeal: true`?** `prune` tự xóa tài nguyên trên cluster khi nó bị xóa khỏi Git; `selfHeal` tự khôi phục mọi thay đổi thủ công bằng `kubectl` về đúng trạng thái trong Git. Nhờ đó Git là nguồn sự thật duy nhất (Single Source of Truth), cluster không bị "trôi cấu hình" (configuration drift).
+- **Vì sao `ignoreDifferences` trên `/spec/replicas`?** Git khai báo `replicas: 2` cho `ui`, nhưng khi tải tăng HPA sẽ nâng lên `3–5` Pod. Nếu ArgoCD so sánh cả trường này, `selfHeal` sẽ kéo số Pod về `2`, HPA lại nâng lên — hai bên giằng co liên tục. Bỏ qua trường này giao toàn quyền số lượng Pod cho HPA.
+- **Vì sao `ServerSideApply=true`?** Cơ chế apply phía server do API Server tính toán và ghi nhận chủ sở hữu từng trường (field manager), tránh lỗi annotation `last-applied-configuration` vượt giới hạn kích thước với manifest lớn và hạn chế xung đột khi nhiều controller cùng cập nhật một tài nguyên.
+
 ---
 
 ### 2.6. Phần 5 — Hệ thống Giám sát PLG Observability & AIOps Guardian
@@ -322,7 +366,7 @@ Dashboard retail-eks-overview"]
 
     subgraph AIOPS_FLOW["AIOps Incident Pipeline"]
         AIOPS["AIOps Guardian (Python 3.12)
-ClusterRole Read-Only · :8000"]
+ClusterRole Read-Only · :8080"]
         K8S["Kubernetes API Server
 Đọc Pods / Events / HPA"]
         GEMINI["Gemini AI API
@@ -347,12 +391,58 @@ https://aiops.34.198.4.145.sslip.io"]
 
 #### Cấu hình chi tiết PLG & AIOps ([k8s/addons/](k8s/addons/))
 
-- **Prometheus & ServiceMonitors ([monitoring-values.yaml](k8s/addons/monitoring-values.yaml), [retail-servicemonitors.yaml](k8s/addons/retail-servicemonitors.yaml)):** `kube-prometheus-stack` cấu hình `serviceMonitorSelectorNilUsesHelmValues: false` để tự phát hiện mọi `ServiceMonitor`; gồm `3` `ServiceMonitor` (`retail-java-services`, `retail-go-node-services`, `aiops-guardian-monitor`) thu thập metric mỗi `15s`, lưu trữ `24h`.
-- **Log & Trực quan hóa ([loki-values.yaml](k8s/addons/loki-values.yaml), [retail-grafana-dashboard.yaml](k8s/addons/retail-grafana-dashboard.yaml)):** `Promtail` chạy dạng DaemonSet trên cả 4 node đẩy log tập trung về `Loki`; `Grafana` tự động nạp 3 datasources (`Prometheus`, `Loki`, `Alertmanager`) và dashboard chuyên biệt `retail-eks-overview` (theo dõi 5 microservices, request rate, latency, CPU/RAM và logs).
-- **Cảnh báo & AIOps Guardian ([retail-alerts.yaml](k8s/addons/retail-alerts.yaml), [alertmanager-aiops-config.yaml](k8s/addons/alertmanager-aiops-config.yaml), [aiops-guardian.yaml](k8s/addons/aiops-guardian.yaml)):**
-  - `PrometheusRule/retail-platform-alerts` định nghĩa `4` luật cảnh báo (`RetailPodCrashLooping`, `RetailPodNotReady`, `RetailHighCPUUsage`, `RetailHPAMaxedOut`).
-  - `AlertmanagerConfig/retail-aiops-routing` lọc `service: retail` và đẩy webhook về `http://aiops-guardian.monitoring.svc.cluster.local:8000/webhook/alertmanager`.
-  - **AIOps Guardian** (Python 3.12) dùng `ClusterRole/aiops-guardian-reader` thu thập Pod/Event/HPA trực tiếp từ K8s API, gửi ngữ cảnh tới `Gemini API` (`gemini-3.5-flash-lite`, có cơ chế fallback sang rule engine nội bộ) và thông báo ngay về Telegram (`@dacn_helper_bot`). API key và Telegram Token được lưu trong Secret `aiops-secrets` tạo ngoài Git.
+**a) Thu thập Metrics — Prometheus & ServiceMonitor** ([monitoring-values.yaml](k8s/addons/monitoring-values.yaml), [retail-servicemonitors.yaml](k8s/addons/retail-servicemonitors.yaml))
+
+| ServiceMonitor | Đối tượng thu thập | Endpoint | Chu kỳ |
+| :--- | :--- | :--- | :--- |
+| `retail-java-services` | `ui`, `carts`, `orders` (Spring Boot) | `/actuator/prometheus` qua port `http` | `15s` |
+| `retail-go-node-services` | `catalog` (Go), `checkout` (Node.js) | `/metrics` qua port `http` | `15s` |
+| `aiops-guardian-monitor` | `aiops-guardian` | `/metrics` qua port `http` | `15s` |
+
+- **Vì sao tách 2 ServiceMonitor cho ứng dụng?** Spring Boot xuất metrics tại `/actuator/prometheus`, còn Go/Node.js xuất tại `/metrics` — mỗi nhóm cần một đường dẫn khác nhau.
+- **Vì sao `serviceMonitorSelectorNilUsesHelmValues: false`?** Mặc định Prometheus chỉ đọc các ServiceMonitor do chính Helm chart tạo ra. Tắt tùy chọn này để Prometheus tự phát hiện mọi ServiceMonitor trong cluster (bao gồm 3 ServiceMonitor do nhóm tự viết).
+- **Vì sao thu thập mỗi `15s` và lưu `24h`?** `15s` đủ mịn để luật cảnh báo (cửa sổ `2m`–`5m`) phản ứng trong vòng 1–2 phút; lưu `24h` đủ để điều tra các sự cố gần nhất trong khi giữ Prometheus trong mức tài nguyên `requests 100m / 384Mi`, `limits 500m / 768Mi`.
+
+**b) Thu thập Log & Trực quan hóa — Loki, Promtail, Grafana** ([loki-values.yaml](k8s/addons/loki-values.yaml), [retail-grafana-dashboard.yaml](k8s/addons/retail-grafana-dashboard.yaml))
+
+- **Promtail** chạy dạng DaemonSet (mỗi node 1 Pod) để đọc log `stdout/stderr` của mọi container trên node đó và đẩy về **Loki** (giữ log `48h`). Dùng DaemonSet vì log nằm trên đĩa của từng node — node nào cũng phải có agent thu gom.
+- **Grafana** dùng chung từ `kube-prometheus-stack` (tắt Grafana riêng của `loki-stack` để tránh chạy 2 bản), nạp sẵn 3 datasource `Prometheus`, `Loki`, `Alertmanager`.
+- **Dashboard `retail-eks-overview` gồm 7 panel:** `Retail Store Ready Pods`, `UI HPA Replicas`, `Ingress Request Rate (req/s)`, `Retail Container Restarts (1h)`, `CPU Usage by Retail Pod (Apps & DBs)`, `Memory Usage by Retail Pod (Apps & DBs)`, `Retail Store Microservices Live Logs (Loki + Promtail)` — cho phép xem sức khỏe Pod, trạng thái co giãn, lưu lượng, tài nguyên và log trên cùng một màn hình.
+
+**c) 4 luật cảnh báo — `PrometheusRule/retail-platform-alerts`** ([retail-alerts.yaml](k8s/addons/retail-alerts.yaml))
+
+| Luật | Biểu thức PromQL | `for` | Mức độ | Ý nghĩa | Vì sao cần luật này & vì sao chọn ngưỡng |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`RetailPodCrashLooping`** | `rate(kube_pod_container_status_restarts_total{namespace="retail"}[5m]) > 0` | `1m` | `critical` | Có container trong `retail` bị restart trong 5 phút gần nhất. | Restart liên tục thường do lỗi khởi động, thiếu bộ nhớ (OOMKilled) hoặc mất kết nối database — ảnh hưởng trực tiếp người dùng nên xếp `critical`. Ngưỡng `> 0` vì trong vận hành bình thường số restart phải bằng `0`. |
+| **`RetailPodNotReady`** | `sum by (pod) (kube_pod_status_ready{namespace="retail", condition="true"}) == 0` | `2m` | `warning` | Pod vẫn chạy nhưng không vượt qua `readinessProbe` kéo dài quá 2 phút. | Pod NotReady bị loại khỏi Service, làm giảm năng lực phục vụ mà không gây restart nên luật 1 không phát hiện được. Chờ `2m` để bỏ qua khoảng khởi động bình thường (readiness của Java bắt đầu kiểm tra sau `15s` và JVM cần thêm thời gian làm nóng). |
+| **`RetailHighCPUUsage`** | `sum by (pod) (rate(container_cpu_usage_seconds_total{namespace="retail", container!=""}[2m])) > 0.35` | `2m` | `warning` | Một Pod dùng trên `0.35` vCPU (`350m`) liên tục 2 phút. | `350m` = `70%` của `limits.cpu = 500m` (nhóm Java và MySQL): cảnh báo trước khi Pod chạm trần và bị Kubernetes bóp CPU (throttling) làm tăng độ trễ. Ngưỡng này có hiệu lực với các Pod có `limits.cpu` từ `400m` trở lên (`ui`, `carts`, `orders`, `catalog`, `catalog-mysql`); với Pod có `limits` ≤ `300m`, tình trạng quá tải được phản ánh qua HPA và luật 4. |
+| **`RetailHPAMaxedOut`** | `kube_horizontalpodautoscaler_status_current_replicas{namespace="retail"} >= kube_horizontalpodautoscaler_spec_max_replicas{namespace="retail"}` | `2m` | `warning` | HPA đã tăng số Pod lên bằng `maxReplicas` và giữ nguyên 2 phút. | Khi đã chạm trần, HPA không thể mở rộng thêm — nếu tải tiếp tục tăng, hệ thống sẽ quá tải. Luật này báo sớm để người vận hành tăng `maxReplicas` hoặc tăng node. |
+
+- **Vì sao chọn đúng 4 luật này?** Bốn luật bao phủ 4 trạng thái lỗi phổ biến nhất của một microservice trên Kubernetes theo thứ tự nghiêm trọng: **chết/khởi động lại** (luật 1) → **sống nhưng không phục vụ được** (luật 2) → **phục vụ nhưng sắp quá tải** (luật 3) → **cơ chế tự co giãn đã cạn** (luật 4).
+- **Vì sao mọi luật đều có `for`?** Chỉ gửi cảnh báo khi điều kiện kéo dài, tránh báo động giả do dao động tức thời (ví dụ CPU tăng vọt vài giây lúc khởi động).
+- **Vì sao gắn nhãn `service: retail` và `release: monitoring`?** `release: monitoring` để Prometheus Operator nhận diện và nạp bộ luật; `service: retail` để Alertmanager tách riêng cảnh báo của ứng dụng và chuyển cho AIOps Guardian.
+
+**d) Định tuyến cảnh báo — `AlertmanagerConfig/retail-aiops-routing`** ([alertmanager-aiops-config.yaml](k8s/addons/alertmanager-aiops-config.yaml))
+
+| Tham số | Giá trị | Ý nghĩa & lý do |
+| :--- | :--- | :--- |
+| `matchers` | `service = retail` | Chỉ chuyển cảnh báo của ứng dụng Retail Store sang AIOps, không chuyển các cảnh báo hệ thống mặc định của `kube-prometheus-stack` → tránh nhiễu và tiết kiệm lượt gọi Gemini API. |
+| `groupBy` | `alertname`, `service` | Gộp nhiều Pod cùng gặp một loại lỗi thành **một** thông báo thay vì gửi hàng loạt tin nhắn rời rạc. |
+| `groupWait` | `10s` | Chờ 10 giây để gom các cảnh báo cùng nhóm trước khi gửi lần đầu — vừa nhanh vừa không gửi lẻ tẻ. |
+| `groupInterval` | `1m` | Cảnh báo mới phát sinh trong một nhóm đã gửi sẽ được gửi bổ sung sau tối thiểu 1 phút. |
+| `repeatInterval` | `1h` | Sự cố chưa được xử lý chỉ nhắc lại mỗi 1 giờ — tránh làm phiền người vận hành và tránh gọi Gemini lặp lại cho cùng một sự cố. |
+| `sendResolved` | `true` | Gửi thông báo khi sự cố đã hết để người vận hành biết hệ thống đã trở lại bình thường. |
+| `webhookConfigs.url` | `http://aiops-guardian.monitoring.svc.cluster.local:8080/webhook/alertmanager` | Địa chỉ nội bộ của AIOps Guardian — cảnh báo không đi ra Internet trước khi được xử lý. |
+
+**e) AIOps Guardian — chẩn đoán sự cố bằng AI** ([aiops-guardian.yaml](k8s/addons/aiops-guardian.yaml))
+
+- **Luồng xử lý:** Nhận webhook từ Alertmanager → truy vấn Kubernetes API lấy trạng thái Pod, Event gần nhất và HPA của namespace `retail` → gửi cảnh báo kèm ngữ cảnh thực tế tới Gemini → nhận phân tích gồm **nguyên nhân gốc rễ, mức độ ảnh hưởng, lệnh `kubectl` đề xuất** → gửi về Telegram và hiển thị trên Web Dashboard.
+- **Vì sao gửi kèm ngữ cảnh cluster cho AI?** Một cảnh báo chỉ cho biết "cái gì" đang lỗi; Event và trạng thái Pod/HPA cho biết "vì sao" (ví dụ probe timeout, OOMKilled, không thu được metrics). Có ngữ cảnh, AI đưa ra chẩn đoán sát thực tế thay vì câu trả lời chung chung.
+- **Vì sao `ClusterRole` chỉ có quyền `get`, `list`?** AIOps chỉ được **đọc** `pods`, `pods/log`, `events`, `nodes`, `services`, `deployments`, `replicasets`, `horizontalpodautoscalers` — không có quyền sửa/xóa. Theo nguyên tắc quyền tối thiểu (Least Privilege): AI chỉ **đề xuất** lệnh xử lý, con người quyết định có thực thi hay không, tránh rủi ro AI tự thay đổi hệ thống sai.
+- **Vì sao có cơ chế dự phòng nhiều tầng?** AIOps thử lần lượt các model `gemini-3.5-flash-lite` → `gemini-flash-lite-latest` → `gemini-2.5-flash-lite`; nếu tất cả đều lỗi (mất mạng, hết hạn mức), hệ thống chuyển sang **bộ luật chẩn đoán nội bộ** (rule-based, phản hồi tức thì). Nhờ đó người vận hành luôn nhận được cảnh báo và gợi ý xử lý.
+- **Bảo mật thông tin xác thực:** `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` lưu trong Kubernetes Secret `aiops-secrets` được tạo trực tiếp trên cluster, không commit vào Git.
+- **Tài nguyên:** `requests 25m / 48Mi`, `limits 150m / 128Mi` — AIOps chỉ xử lý khi có cảnh báo nên cấu hình nhẹ để không chiếm tài nguyên của ứng dụng.
+
 
 ---
 
@@ -375,6 +465,6 @@ https://aiops.34.198.4.145.sslip.io"]
 
 - **Kiểm chuẩn tĩnh & CI Pipeline:** `terraform fmt -check` và `terraform validate` trên `IAC/infra/envs/dev` hợp lệ; `kubectl kustomize` biên dịch chuẩn xác cho `k8s/base` và `k8s/overlays/aws-eks`; GitHub Actions CI (`ci-cd.yml`) vượt qua đầy đủ các bước kiểm chuẩn hạ tầng & manifest.
 - **Hạ tầng AWS Cloud (`terraform apply`):** Khởi tạo thành công `40` tài nguyên AWS Managed (`VPC vpc-0da59e3802599ed6e`, `AWS Managed NAT Gateway` IP `34.234.125.145`, `Amazon EKS v1.35` với 4 nodes `Ready`, và `10` Amazon ECR repos đã đồng bộ đủ `10/10` images).
-- **Ứng dụng Retail Store (`retail` namespace):** ArgoCD hiển thị `retail-store` trạng thái **`Synced | Healthy`**; toàn bộ **`12/12` Pods Running (`0` restarts)** (`ui x2`, `catalog x2`, `carts`, `orders`, `checkout` và `5` datastores `catalog-mysql-0`, `carts-dynamodb`, `orders-postgresql-0`, `orders-rabbitmq-0`, `checkout-redis`); `3/3` EBS `2Gi gp3` PVC trạng thái `Bound`; `5` HPA, `2` PDB và `11` Zero-Trust NetworkPolicy hoạt động đúng cấu hình.
+- **Ứng dụng Retail Store (`retail` namespace):** ArgoCD hiển thị `retail-store` trạng thái **`Synced | Healthy`**; toàn bộ **`12/12` Pods Running (`0` restarts)** (`ui x2`, `catalog x2`, `carts`, `orders`, `checkout` và `5` datastores `catalog-mysql-0`, `carts-dynamodb`, `orders-postgresql-0`, `orders-rabbitmq-0`, `checkout-redis`); `3/3` EBS `2Gi gp3` PVC trạng thái `Bound`; đã áp dụng `5` HPA, `2` PDB và `11` NetworkPolicy; các HPA đọc được metrics CPU thực tế (`1%–8%` so với ngưỡng `70%–75%`).
 - **Ingress & HTTPS Let's Encrypt:** `ingress-nginx-controller` chạy `2/2` Pod trên 2 AZ phía sau AWS NLB (`34.198.4.145`); `retail-tls-cert` và `aiops-tls-cert` đều đạt `READY = True`; truy cập thực tế qua `https://shop.34.198.4.145.sslip.io/home`, `/catalog`, `/cart`, `/actuator/health` và `https://aiops.34.198.4.145.sslip.io` đều trả về **`HTTP 200`** (HTTP tự động chuyển hướng HTTPS `308`).
 - **Observability (PLG) & AIOps Guardian:** Prometheus thu thập thành công **`8/8` targets (`UP`)** cho toàn bộ 5 app microservices và AIOps; `Loki` trạng thái `ready`; `Grafana` (`HTTP 200`) kết nối đủ 3 datasources (`Prometheus`, `Loki`, `Alertmanager`) và hiển thị dashboard `retail-eks-overview`; gửi webhook cảnh báo thử nghiệm tới AIOps Guardian kích hoạt thành công **`Gemini AI (gemini-3.5-flash-lite)`** phân tích nguyên nhân gốc rễ và đẩy thông báo về **Telegram Bot** (`[aiops] Telegram alert sent`).

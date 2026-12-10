@@ -17,16 +17,11 @@ Write-Host ">>> Logging into Amazon ECR: $Registry" -ForegroundColor Cyan
 aws ecr get-login-password --region $Region | docker login --username AWS --password-stdin $Registry
 
 $ImageMap = @{
-    "ui"                = "public.ecr.aws/aws-containers/retail-store-sample-ui:$Tag"
-    "catalog"           = "public.ecr.aws/aws-containers/retail-store-sample-catalog:$Tag"
-    "carts"             = "public.ecr.aws/aws-containers/retail-store-sample-cart:$Tag"
-    "orders"            = "public.ecr.aws/aws-containers/retail-store-sample-orders:$Tag"
-    "checkout"          = "public.ecr.aws/aws-containers/retail-store-sample-checkout:$Tag"
-    "catalog-mysql"     = "public.ecr.aws/docker/library/mysql:8.0"
-    "carts-dynamodb"    = "public.ecr.aws/aws-dynamodb-local/aws-dynamodb-local:1.25.1"
-    "orders-postgresql" = "public.ecr.aws/docker/library/postgres:16.1"
-    "orders-rabbitmq"   = "public.ecr.aws/docker/library/rabbitmq:3-management"
-    "checkout-redis"    = "redis:6.0-alpine"
+    "ui"       = "public.ecr.aws/aws-containers/retail-store-sample-ui:$Tag"
+    "catalog"  = "public.ecr.aws/aws-containers/retail-store-sample-catalog:$Tag"
+    "carts"    = "public.ecr.aws/aws-containers/retail-store-sample-cart:$Tag"
+    "orders"   = "public.ecr.aws/aws-containers/retail-store-sample-orders:$Tag"
+    "checkout" = "public.ecr.aws/aws-containers/retail-store-sample-checkout:$Tag"
 }
 
 foreach ($svc in $ImageMap.Keys) {

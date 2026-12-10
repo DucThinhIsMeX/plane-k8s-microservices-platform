@@ -1,0 +1,112 @@
+# Loại bỏ 5 Datastore Pod, Service, Secret & NetworkPolicy nội bộ khi chạy trên AWS Managed Services
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: catalog-mysql
+  namespace: retail
+$patch: delete
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalog-mysql
+  namespace: retail
+$patch: delete
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: catalog-mysql-policy
+  namespace: retail
+$patch: delete
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: carts-dynamodb
+  namespace: retail
+$patch: delete
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: carts-dynamodb
+  namespace: retail
+$patch: delete
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: carts-dynamodb-policy
+  namespace: retail
+$patch: delete
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: orders-postgresql
+  namespace: retail
+$patch: delete
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: orders-postgresql
+  namespace: retail
+$patch: delete
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: orders-postgresql-policy
+  namespace: retail
+$patch: delete
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: orders-rabbitmq
+  namespace: retail
+$patch: delete
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: orders-rabbitmq
+  namespace: retail
+$patch: delete
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: orders-rabbitmq
+  namespace: retail
+$patch: delete
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: orders-rabbitmq-policy
+  namespace: retail
+$patch: delete
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkout-redis
+  namespace: retail
+$patch: delete
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: checkout-redis
+  namespace: retail
+$patch: delete
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: checkout-redis-policy
+  namespace: retail
+$patch: delete

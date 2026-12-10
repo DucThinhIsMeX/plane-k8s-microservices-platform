@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       sync_ecr:
-        description: 'Đồng bộ & Quét 10 Docker Images Retail Store lên Amazon ECR'
+        description: 'Đồng bộ & Quét 5 Docker Images Retail Store lên Amazon ECR'
         required: false
         default: false
         type: boolean
@@ -138,7 +138,7 @@ jobs:
       - name: 4.3. Đăng nhập Amazon ECR
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: 4.4. Pull & Push 5 App Microservices + 5 Datastores/Brokers lên ECR
+      - name: 4.4. Pull & Push 5 App Microservices lên Amazon ECR
         env:
           TAG: ${{ inputs.image_tag || '1.6.3' }}
         run: |
@@ -148,11 +148,6 @@ jobs:
             ["carts"]="public.ecr.aws/aws-containers/retail-store-sample-cart:${TAG}"
             ["orders"]="public.ecr.aws/aws-containers/retail-store-sample-orders:${TAG}"
             ["checkout"]="public.ecr.aws/aws-containers/retail-store-sample-checkout:${TAG}"
-            ["catalog-mysql"]="public.ecr.aws/docker/library/mysql:8.0"
-            ["carts-dynamodb"]="public.ecr.aws/aws-dynamodb-local/aws-dynamodb-local:1.25.1"
-            ["orders-postgresql"]="public.ecr.aws/docker/library/postgres:16.1"
-            ["orders-rabbitmq"]="public.ecr.aws/docker/library/rabbitmq:3-management"
-            ["checkout-redis"]="redis:6.0-alpine"
           )
 
           for SVC in "${!IMAGE_MAP[@]}"; do

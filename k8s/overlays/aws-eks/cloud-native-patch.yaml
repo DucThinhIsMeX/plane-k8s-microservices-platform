@@ -1,0 +1,55 @@
+# Cấu hình kết nối trực tiếp tới AWS Managed Databases & Messaging Services
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: catalog
+  namespace: retail
+data:
+  RETAIL_CATALOG_PERSISTENCE_ENDPOINT: "retail-dev-catalog-mysql.us-east-1.rds.amazonaws.com:3306"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: carts
+  namespace: retail
+data:
+  AWS_REGION: "us-east-1"
+  RETAIL_CART_PERSISTENCE_DYNAMODB_TABLE_NAME: "retail-dev-carts"
+  RETAIL_CART_PERSISTENCE_DYNAMODB_CREATE_TABLE: "false"
+  RETAIL_CART_PERSISTENCE_DYNAMODB_ENDPOINT: ""
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: orders
+  namespace: retail
+data:
+  AWS_REGION: "us-east-1"
+  RETAIL_ORDERS_PERSISTENCE_ENDPOINT: "retail-dev-orders-postgres.us-east-1.rds.amazonaws.com:5432"
+  RETAIL_ORDERS_MESSAGING_PROVIDER: "sqs"
+  RETAIL_ORDERS_MESSAGING_SQS_TOPIC: "retail-dev-orders"
+  RETAIL_ORDERS_MESSAGING_RABBITMQ_ADDRESSES: ""
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders
+  namespace: retail
+spec:
+  template:
+    spec:
+      containers:
+        - name: orders
+          envFrom:
+            - configMapRef:
+                name: orders
+            - secretRef:
+                name: orders-db
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: checkout
+  namespace: retail
+data:
+  RETAIL_CHECKOUT_PERSISTENCE_REDIS_URL: "redis://retail-dev-checkout-redis.cache.amazonaws.com:6379"

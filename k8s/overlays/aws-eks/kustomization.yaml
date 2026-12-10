@@ -3,10 +3,10 @@ kind: Kustomization
 
 resources:
   - ../../base
-  - datastore-pvcs.yaml
   - external-secrets.yaml
 
 patches:
+  - path: remove-local-datastores.yaml
   - path: image-patch.yaml
-  - path: storage-pvc-patch.yaml
+  - path: cloud-native-patch.yaml
   - path: ingress-tls-patch.yaml

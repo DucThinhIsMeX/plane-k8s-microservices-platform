@@ -4,8 +4,34 @@ output "vpc_id" {
 }
 
 output "nat_gateway_public_ip" {
-  description = "IP public cua AWS Managed NAT Gateway"
+  description = "IP public cua AWS Managed NAT Gateway (AZ A)"
   value       = module.network.nat_gateway_public_ip
+}
+
+output "nat_gateway_b_public_ip" {
+  description = "IP public cua AWS Managed NAT Gateway (AZ B)"
+  value       = module.network.nat_gateway_b_public_ip
+}
+
+# ---------- AWS Managed Data & Messaging Outputs ----------
+output "rds_mysql_endpoint" {
+  value = module.data.rds_mysql_endpoint
+}
+
+output "rds_postgresql_endpoint" {
+  value = module.data.rds_postgresql_endpoint
+}
+
+output "dynamodb_carts_table" {
+  value = module.data.dynamodb_carts_table
+}
+
+output "elasticache_redis_endpoint" {
+  value = module.data.elasticache_redis_endpoint
+}
+
+output "sqs_orders_queue_name" {
+  value = module.data.sqs_orders_queue_name
 }
 
 # ---------- AWS EKS Outputs ----------

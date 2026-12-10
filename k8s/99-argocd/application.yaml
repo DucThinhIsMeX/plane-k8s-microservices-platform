@@ -1,7 +1,7 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: online-boutique
+  name: retail-store
   namespace: argocd
   finalizers:
     - resources-finalizer.argocd.argoproj.io
@@ -14,7 +14,7 @@ spec:
     path: k8s/overlays/aws-eks
   destination:
     server: https://kubernetes.default.svc
-    namespace: boutique
+    namespace: retail
   ignoreDifferences:
     - group: apps
       kind: Deployment

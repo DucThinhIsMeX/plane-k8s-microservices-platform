@@ -1,18 +1,18 @@
 <#
 .SYNOPSIS
-    1-Click setup full EKS Cluster Add-ons for Online Boutique:
+    1-Click setup full EKS Cluster Add-ons for AWS Retail Store:
     1. AWS EBS CSI Driver Add-on + ebs-gp3 StorageClass
     2. Metrics Server (for HPA CPU autoscaling)
     3. NGINX Ingress Controller (AWS NLB in Public Subnets)
     4. cert-manager + Let's Encrypt ClusterIssuer (HTTPS TLS)
-    5. ArgoCD GitOps Engine & Online Boutique Application
-    6. PLG Observability (Prometheus + Grafana + Loki + Promtail + Alerts + AIOps Guardian)
+    5. ArgoCD GitOps Engine & AWS Retail Store Application
+    6. PLG Observability (Prometheus + ServiceMonitors + Grafana + Loki + Alerts + AIOps Guardian)
 .EXAMPLE
     .\scripts\setup-eks-addons.ps1
     .\scripts\setup-eks-addons.ps1 -UpdateSslipDomain -GeminiApiKey "..." -TelegramBotToken "..." -TelegramChatId "..."
 #>
 param(
-    [string]$ClusterName = "boutique-dev-eks",
+    [string]$ClusterName = "retail-dev-eks",
     [string]$Region = "us-east-1",
     [switch]$SkipMonitoring,
     [switch]$UpdateSslipDomain,
@@ -75,14 +75,14 @@ Write-Host ">>> 6. Installing cert-manager & Let's Encrypt ClusterIssuer..." -Fo
     --set crds.enabled=true --wait
 kubectl apply -f k8s/addons/cert-manager-issuers.yaml
 
-Write-Host ">>> 7. Installing ArgoCD & Online Boutique GitOps Application..." -ForegroundColor Cyan
+Write-Host ">>> 7. Installing ArgoCD & Retail Store GitOps Application..." -ForegroundColor Cyan
 & $HelmExe upgrade --install argocd argo/argo-cd `
     --namespace argocd --create-namespace `
     --set server.service.type=LoadBalancer --wait
 kubectl apply -f k8s/99-argocd/application.yaml
 
 if (-not $SkipMonitoring) {
-    Write-Host ">>> 8. Installing PLG Observability (Prometheus, Grafana, Loki, Alerts) & AIOps Guardian..." -ForegroundColor Cyan
+    Write-Host ">>> 8. Installing PLG Observability (Prometheus, Grafana, Loki, ServiceMonitors, Alerts) & AIOps Guardian..." -ForegroundColor Cyan
     & $HelmExe upgrade --install monitoring prometheus-community/kube-prometheus-stack `
         --namespace monitoring --create-namespace `
         -f k8s/addons/monitoring-values.yaml --wait
@@ -92,8 +92,9 @@ if (-not $SkipMonitoring) {
         -f k8s/addons/loki-values.yaml --wait
 
     kubectl apply -f k8s/addons/loki-datasource.yaml
-    kubectl apply -f k8s/addons/boutique-grafana-dashboard.yaml
-    kubectl apply -f k8s/addons/boutique-alerts.yaml
+    kubectl apply -f k8s/addons/retail-grafana-dashboard.yaml
+    kubectl apply -f k8s/addons/retail-servicemonitors.yaml
+    kubectl apply -f k8s/addons/retail-alerts.yaml
     kubectl apply -f k8s/addons/alertmanager-aiops-config.yaml
 
     if ($GeminiApiKey -or $TelegramBotToken -or $TelegramChatId -or $DiscordWebhookUrl) {
@@ -162,8 +163,8 @@ if ($nlbIp) {
 Write-Host "`n============================================================" -ForegroundColor Green
 Write-Host "[OK] Full EKS Add-ons, PLG & AIOps installation complete!" -ForegroundColor Green
 Write-Host "Check endpoints:"
-Write-Host "  Online Boutique : https://shop.$nlbIp.sslip.io"
-Write-Host "  AIOps UI        : https://aiops.$nlbIp.sslip.io"
-Write-Host "  ArgoCD LB       : kubectl get svc -n argocd argocd-server"
-Write-Host "  Grafana LB      : kubectl get svc -n monitoring monitoring-grafana"
+Write-Host "  Retail Store : https://shop.$nlbIp.sslip.io"
+Write-Host "  AIOps UI     : https://aiops.$nlbIp.sslip.io"
+Write-Host "  ArgoCD LB    : kubectl get svc -n argocd argocd-server"
+Write-Host "  Grafana LB   : kubectl get svc -n monitoring monitoring-grafana"
 Write-Host "============================================================" -ForegroundColor Green

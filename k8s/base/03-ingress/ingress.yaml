@@ -1,8 +1,8 @@
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: boutique-ingress
-  namespace: boutique
+  name: retail-ingress
+  namespace: retail
   annotations:
     argocd.argoproj.io/sync-wave: "4"
 spec:
@@ -14,6 +14,6 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: frontend
+                name: ui
                 port:
                   number: 80

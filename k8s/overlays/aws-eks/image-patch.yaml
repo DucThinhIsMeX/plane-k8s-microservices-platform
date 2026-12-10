@@ -1,145 +1,121 @@
-# Chuyển toàn bộ 11 Online Boutique microservices + Redis sang sử dụng Amazon ECR riêng tư
+# Chuyển toàn bộ 5 App Microservices + 5 Datastores/Brokers sang sử dụng Amazon ECR riêng tư
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: adservice
-  namespace: boutique
+  name: ui
+  namespace: retail
 spec:
   template:
     spec:
       containers:
-        - name: server
-          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/boutique-dev/adservice:v0.10.7
+        - name: ui
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/retail-dev/ui:1.6.3
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: cartservice
-  namespace: boutique
+  name: catalog
+  namespace: retail
 spec:
   template:
     spec:
       containers:
-        - name: server
-          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/boutique-dev/cartservice:v0.10.7
+        - name: catalog
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/retail-dev/catalog:1.6.3
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: checkoutservice
-  namespace: boutique
+  name: carts
+  namespace: retail
 spec:
   template:
     spec:
       containers:
-        - name: server
-          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/boutique-dev/checkoutservice:v0.10.7
+        - name: carts
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/retail-dev/carts:1.6.3
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: currencyservice
-  namespace: boutique
+  name: orders
+  namespace: retail
 spec:
   template:
     spec:
       containers:
-        - name: server
-          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/boutique-dev/currencyservice:v0.10.7
+        - name: orders
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/retail-dev/orders:1.6.3
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: emailservice
-  namespace: boutique
+  name: checkout
+  namespace: retail
 spec:
   template:
     spec:
       containers:
-        - name: server
-          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/boutique-dev/emailservice:v0.10.7
+        - name: checkout
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/retail-dev/checkout:1.6.3
 ---
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
-  name: frontend
-  namespace: boutique
+  name: catalog-mysql
+  namespace: retail
 spec:
   template:
     spec:
       containers:
-        - name: server
-          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/boutique-dev/frontend:v0.10.7
+        - name: mysql
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/retail-dev/catalog-mysql:1.6.3
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: loadgenerator
-  namespace: boutique
+  name: carts-dynamodb
+  namespace: retail
 spec:
   template:
     spec:
       containers:
-        - name: main
-          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/boutique-dev/loadgenerator:v0.10.7
+        - name: dynamodb
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/retail-dev/carts-dynamodb:1.6.3
 ---
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
-  name: paymentservice
-  namespace: boutique
+  name: orders-postgresql
+  namespace: retail
 spec:
   template:
     spec:
       containers:
-        - name: server
-          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/boutique-dev/paymentservice:v0.10.7
+        - name: postgresql
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/retail-dev/orders-postgresql:1.6.3
 ---
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
-  name: productcatalogservice
-  namespace: boutique
+  name: orders-rabbitmq
+  namespace: retail
 spec:
   template:
     spec:
       containers:
-        - name: server
-          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/boutique-dev/productcatalogservice:v0.10.7
+        - name: rabbitmq
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/retail-dev/orders-rabbitmq:1.6.3
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: recommendationservice
-  namespace: boutique
-spec:
-  template:
-    spec:
-      containers:
-        - name: server
-          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/boutique-dev/recommendationservice:v0.10.7
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: shippingservice
-  namespace: boutique
-spec:
-  template:
-    spec:
-      containers:
-        - name: server
-          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/boutique-dev/shippingservice:v0.10.7
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: redis-cart
-  namespace: boutique
+  name: checkout-redis
+  namespace: retail
 spec:
   template:
     spec:
       containers:
         - name: redis
-          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/boutique-dev/redis-cart:v0.10.7
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/retail-dev/checkout-redis:1.6.3

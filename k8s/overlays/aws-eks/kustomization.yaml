@@ -3,9 +3,9 @@ kind: Kustomization
 
 resources:
   - ../../base
-  - redis-pvc.yaml
+  - datastore-pvcs.yaml
 
 patches:
   - path: image-patch.yaml
-  - path: redis-pvc-patch.yaml
+  - path: storage-pvc-patch.yaml
   - path: ingress-tls-patch.yaml

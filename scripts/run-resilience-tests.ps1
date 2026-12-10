@@ -1,16 +1,16 @@
 <#
 .SYNOPSIS
-    Chay kiem thu chiu tai k6 (HPA Auto-scaling) va Chaos Self-healing Test cho Online Boutique.
+    Chay kiem thu chiu tai k6 (HPA Auto-scaling) va Chaos Self-healing Test cho AWS Retail Store.
 #>
 param(
-    [string]$Namespace = "boutique"
+    [string]$Namespace = "retail"
 )
 
 $ErrorActionPreference = "Stop"
 
-$NlbHost = kubectl get ingress boutique-ingress -n $Namespace -o jsonpath="{.status.loadBalancer.ingress[0].hostname}"
+$NlbHost = kubectl get ingress retail-ingress -n $Namespace -o jsonpath="{.status.loadBalancer.ingress[0].hostname}"
 if (-not $NlbHost) {
-    throw "Khong tim thay NLB Hostname cua boutique-ingress!"
+    throw "Khong tim thay NLB Hostname cua retail-ingress!"
 }
 $TargetUrl = "http://$NlbHost"
 Write-Host ">>> Target URL: $TargetUrl" -ForegroundColor Cyan
@@ -39,11 +39,11 @@ $k6Out | ForEach-Object { Write-Host $_ }
 
 Write-Host "`n=== TRANG THAI HPA & PODS SAU LOAD TEST ===" -ForegroundColor Yellow
 kubectl get hpa -n $Namespace
-kubectl get pods -n $Namespace -l 'app in (frontend,checkoutservice,productcatalogservice,cartservice)'
+kubectl get pods -n $Namespace -l 'app.kubernetes.io/component=service'
 kubectl get events -n $Namespace --field-selector reason=SuccessfulRescale --sort-by='.lastTimestamp'
 
 Write-Host "`n=== 2. CHAOS SELF-HEALING & ZERO-DOWNTIME TEST ===" -ForegroundColor Cyan
-$victimPod = kubectl get pods -n $Namespace -l app=frontend -o jsonpath="{.items[0].metadata.name}"
+$victimPod = kubectl get pods -n $Namespace -l 'app.kubernetes.io/name=ui,app.kubernetes.io/component=service' -o jsonpath="{.items[0].metadata.name}"
 Write-Host ">>> Muc tieu xoa nong (Chaos Victim): $victimPod" -ForegroundColor Magenta
 
 $probeJob = Start-Job -ScriptBlock {
@@ -52,7 +52,7 @@ $probeJob = Start-Job -ScriptBlock {
     $fail = 0
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     while ($sw.Elapsed.TotalSeconds -lt 30) {
-        $code = curl.exe -s -o NUL -w "%{http_code}" --max-time 3 "$url/"
+        $code = curl.exe -s -o NUL -w "%{http_code}" --max-time 3 "$url/home"
         if ($code -eq "200") { $ok++ } else { $fail++ }
         Start-Sleep -Seconds 1
     }
@@ -63,7 +63,7 @@ Start-Sleep -Seconds 3
 $delStart = Get-Date
 Write-Host ">>> Dang xoa dot ngot pod $victimPod luc $($delStart.ToString('HH:mm:ss'))..." -ForegroundColor Red
 kubectl delete pod $victimPod -n $Namespace --wait=false
-kubectl rollout status deployment/frontend -n $Namespace --timeout=120s
+kubectl rollout status deployment/ui -n $Namespace --timeout=120s
 $delEnd = Get-Date
 $recoverySec = [math]::Round(($delEnd - $delStart).TotalSeconds, 1)
 

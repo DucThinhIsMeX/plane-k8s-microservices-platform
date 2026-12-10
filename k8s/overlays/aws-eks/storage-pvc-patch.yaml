@@ -1,0 +1,57 @@
+# Gắn EBS PVC (subPath tránh lỗi lost+found của ext4) cho MySQL, PostgreSQL và RabbitMQ
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: catalog-mysql
+  namespace: retail
+spec:
+  template:
+    spec:
+      containers:
+        - name: mysql
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/mysql
+              subPath: mysql
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: catalog-mysql-pvc
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: orders-postgresql
+  namespace: retail
+spec:
+  template:
+    spec:
+      containers:
+        - name: postgresql
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: orders-postgresql-pvc
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: orders-rabbitmq
+  namespace: retail
+spec:
+  template:
+    spec:
+      containers:
+        - name: rabbitmq
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/rabbitmq/mnesia
+              subPath: mnesia
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: orders-rabbitmq-pvc

@@ -7,7 +7,7 @@
     .\scripts\cleanup-eks.ps1 -Force
 #>
 param(
-    [string]$ClusterName = "boutique-dev-eks",
+    [string]$ClusterName = "retail-dev-eks",
     [string]$Region = "us-east-1",
     [switch]$Force
 )
@@ -15,7 +15,7 @@ param(
 $ErrorActionPreference = "Continue"
 
 if (-not $Force) {
-    $confirm = Read-Host "This will delete Online Boutique ArgoCD App, all LoadBalancer services, Helm addons, and EBS PVCs on '$ClusterName'. Type YES to continue"
+    $confirm = Read-Host "This will delete Retail Store ArgoCD App, all LoadBalancer services, Helm addons, and EBS PVCs on '$ClusterName'. Type YES to continue"
     if ($confirm -ne "YES") {
         Write-Host "Aborted." -ForegroundColor Yellow
         exit 0
@@ -34,17 +34,18 @@ if ($HelmCmd) {
 Write-Host ">>> 1. Ensuring kubeconfig points to '$ClusterName'..." -ForegroundColor Cyan
 aws eks update-kubeconfig --region $Region --name $ClusterName
 
-Write-Host ">>> 2. Deleting ArgoCD Online Boutique Application & boutique namespace/PVCs..." -ForegroundColor Cyan
-kubectl delete application online-boutique -n argocd --ignore-not-found --wait=true --timeout=120s
-kubectl delete pvc --all -n boutique --ignore-not-found --wait=true --timeout=60s
-kubectl delete namespace boutique --ignore-not-found --wait=true --timeout=120s
+Write-Host ">>> 2. Deleting ArgoCD Retail Store Application & retail namespace/PVCs..." -ForegroundColor Cyan
+kubectl delete application retail-store -n argocd --ignore-not-found --wait=true --timeout=120s
+kubectl delete pvc --all -n retail --ignore-not-found --wait=true --timeout=60s
+kubectl delete namespace retail --ignore-not-found --wait=true --timeout=120s
 
 Write-Host ">>> 3. Deleting AIOps & Monitoring resources (including Grafana LoadBalancer)..." -ForegroundColor Cyan
 kubectl delete -f k8s/addons/aiops-ingress.yaml --ignore-not-found
 kubectl delete -f k8s/addons/aiops-guardian.yaml --ignore-not-found
 kubectl delete -f k8s/addons/alertmanager-aiops-config.yaml --ignore-not-found
-kubectl delete -f k8s/addons/boutique-alerts.yaml --ignore-not-found
-kubectl delete -f k8s/addons/boutique-grafana-dashboard.yaml --ignore-not-found
+kubectl delete -f k8s/addons/retail-alerts.yaml --ignore-not-found
+kubectl delete -f k8s/addons/retail-servicemonitors.yaml --ignore-not-found
+kubectl delete -f k8s/addons/retail-grafana-dashboard.yaml --ignore-not-found
 kubectl delete -f k8s/addons/loki-datasource.yaml --ignore-not-found
 & $HelmExe uninstall loki -n monitoring 2>$null
 & $HelmExe uninstall monitoring -n monitoring 2>$null

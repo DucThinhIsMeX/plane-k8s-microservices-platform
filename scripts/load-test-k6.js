@@ -16,14 +16,19 @@ export const options = {
 const BASE_URL = __ENV.TARGET_URL || "http://localhost";
 
 export default function () {
-  const homeRes = http.get(`${BASE_URL}/`);
+  const homeRes = http.get(`${BASE_URL}/home`);
   check(homeRes, {
     "Home status 200": (r) => r.status === 200,
   });
 
-  const productRes = http.get(`${BASE_URL}/product/OLJCESPC7Z`);
-  check(productRes, {
-    "Product catalog gRPC flow 200": (r) => r.status === 200,
+  const catalogRes = http.get(`${BASE_URL}/catalog`);
+  check(catalogRes, {
+    "Catalog status 200": (r) => r.status === 200,
+  });
+
+  const cartRes = http.get(`${BASE_URL}/cart`);
+  check(cartRes, {
+    "Cart status 200": (r) => r.status === 200,
   });
 
   sleep(0.1);

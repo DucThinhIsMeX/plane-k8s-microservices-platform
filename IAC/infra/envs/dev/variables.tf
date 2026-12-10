@@ -1,7 +1,7 @@
 variable "project" {
-  description = "Tên dự án đồ án chuyên ngành (Online Boutique Microservices)"
+  description = "Tên dự án đồ án chuyên ngành (AWS Retail Store Microservices)"
   type        = string
-  default     = "boutique"
+  default     = "retail"
 }
 
 variable "environment" {

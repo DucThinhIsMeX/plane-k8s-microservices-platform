@@ -2,51 +2,27 @@
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: frontend-pdb
-  namespace: boutique
+  name: ui-pdb
+  namespace: retail
   annotations:
     argocd.argoproj.io/sync-wave: "4"
 spec:
   minAvailable: 1
   selector:
     matchLabels:
-      app: frontend
+      app.kubernetes.io/name: ui
+      app.kubernetes.io/component: service
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: checkoutservice-pdb
-  namespace: boutique
+  name: catalog-pdb
+  namespace: retail
   annotations:
     argocd.argoproj.io/sync-wave: "4"
 spec:
   minAvailable: 1
   selector:
     matchLabels:
-      app: checkoutservice
----
-apiVersion: policy/v1
-kind: PodDisruptionBudget
-metadata:
-  name: productcatalogservice-pdb
-  namespace: boutique
-  annotations:
-    argocd.argoproj.io/sync-wave: "4"
-spec:
-  minAvailable: 1
-  selector:
-    matchLabels:
-      app: productcatalogservice
----
-apiVersion: policy/v1
-kind: PodDisruptionBudget
-metadata:
-  name: cartservice-pdb
-  namespace: boutique
-  annotations:
-    argocd.argoproj.io/sync-wave: "4"
-spec:
-  minAvailable: 1
-  selector:
-    matchLabels:
-      app: cartservice
+      app.kubernetes.io/name: catalog
+      app.kubernetes.io/component: service

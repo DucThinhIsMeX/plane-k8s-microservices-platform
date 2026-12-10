@@ -3,18 +3,16 @@ kind: Kustomization
 
 resources:
   - 00-namespace.yaml
-  - 01-datastore/redis-cart.yaml
-  - 02-microservices/adservice.yaml
-  - 02-microservices/cartservice.yaml
-  - 02-microservices/checkoutservice.yaml
-  - 02-microservices/currencyservice.yaml
-  - 02-microservices/emailservice.yaml
-  - 02-microservices/frontend.yaml
-  - 02-microservices/loadgenerator.yaml
-  - 02-microservices/paymentservice.yaml
-  - 02-microservices/productcatalogservice.yaml
-  - 02-microservices/recommendationservice.yaml
-  - 02-microservices/shippingservice.yaml
+  - 01-datastores/catalog-mysql.yaml
+  - 01-datastores/carts-dynamodb.yaml
+  - 01-datastores/orders-postgresql.yaml
+  - 01-datastores/orders-rabbitmq.yaml
+  - 01-datastores/checkout-redis.yaml
+  - 02-microservices/catalog.yaml
+  - 02-microservices/carts.yaml
+  - 02-microservices/orders.yaml
+  - 02-microservices/checkout.yaml
+  - 02-microservices/ui.yaml
   - 03-ingress/ingress.yaml
   - 04-resilience/hpa.yaml
   - 04-resilience/pdb.yaml

@@ -1,4 +1,4 @@
-name: CI/CD DevSecOps & GitOps Pipeline - Online Boutique Platform
+name: CI/CD DevSecOps & GitOps Pipeline - AWS Retail Store
 
 on:
   push:
@@ -12,14 +12,14 @@ on:
   workflow_dispatch:
     inputs:
       sync_ecr:
-        description: 'Đồng bộ & Quét 12 Docker Images Online Boutique lên Amazon ECR'
+        description: 'Đồng bộ & Quét 10 Docker Images Retail Store lên Amazon ECR'
         required: false
         default: false
         type: boolean
       image_tag:
-        description: 'Phiên bản Online Boutique Image cần đồng bộ'
+        description: 'Phiên bản Retail Store App Image cần đồng bộ'
         required: false
-        default: 'v0.10.7'
+        default: '1.6.3'
         type: string
 
 permissions:
@@ -29,7 +29,7 @@ permissions:
 env:
   AWS_REGION: us-east-1
   ECR_REGISTRY: 302913438297.dkr.ecr.us-east-1.amazonaws.com
-  ECR_PREFIX: boutique-dev
+  ECR_PREFIX: retail-dev
 
 jobs:
   # =========================================================================
@@ -115,7 +115,7 @@ jobs:
           "
 
   # =========================================================================
-  # GIAI ĐOẠN 4: ĐỒNG BỘ, QUÉT LỖ HỔNG & PUSH 12 IMAGES LÊN AMAZON ECR
+  # GIAI ĐOẠN 4: ĐỒNG BỘ, QUÉT LỖ HỔNG & PUSH 10 IMAGES LÊN AMAZON ECR
   # Kích hoạt khi bấm Run Workflow (sync_ecr=true) hoặc bật biến ENABLE_ECR_SYNC
   # =========================================================================
   ecr-sync-and-scan:
@@ -138,19 +138,25 @@ jobs:
       - name: 4.3. Đăng nhập Amazon ECR
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: 4.4. Pull & Push 11 Online Boutique Microservices + Redis lên ECR
+      - name: 4.4. Pull & Push 5 App Microservices + 5 Datastores/Brokers lên ECR
         env:
-          TAG: ${{ inputs.image_tag || 'v0.10.7' }}
-          UPSTREAM: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo
+          TAG: ${{ inputs.image_tag || '1.6.3' }}
         run: |
-          SERVICES=(
-            adservice cartservice checkoutservice currencyservice
-            emailservice frontend loadgenerator paymentservice
-            productcatalogservice recommendationservice shippingservice
+          declare -A IMAGE_MAP=(
+            ["ui"]="public.ecr.aws/aws-containers/retail-store-sample-ui:${TAG}"
+            ["catalog"]="public.ecr.aws/aws-containers/retail-store-sample-catalog:${TAG}"
+            ["carts"]="public.ecr.aws/aws-containers/retail-store-sample-cart:${TAG}"
+            ["orders"]="public.ecr.aws/aws-containers/retail-store-sample-orders:${TAG}"
+            ["checkout"]="public.ecr.aws/aws-containers/retail-store-sample-checkout:${TAG}"
+            ["catalog-mysql"]="public.ecr.aws/docker/library/mysql:8.0"
+            ["carts-dynamodb"]="public.ecr.aws/aws-dynamodb-local/aws-dynamodb-local:1.25.1"
+            ["orders-postgresql"]="public.ecr.aws/docker/library/postgres:16.1"
+            ["orders-rabbitmq"]="public.ecr.aws/docker/library/rabbitmq:3-management"
+            ["checkout-redis"]="redis:6.0-alpine"
           )
 
-          for SVC in "${SERVICES[@]}"; do
-            SRC="${UPSTREAM}/${SVC}:${TAG}"
+          for SVC in "${!IMAGE_MAP[@]}"; do
+            SRC="${IMAGE_MAP[$SVC]}"
             DST="${ECR_REGISTRY}/${ECR_PREFIX}/${SVC}:${TAG}"
             echo ">>> Đang xử lý ${SVC}: ${SRC} -> ${DST}"
             docker pull "${SRC}"
@@ -158,15 +164,10 @@ jobs:
             docker push "${DST}"
           done
 
-          echo ">>> Đang xử lý redis-cart: redis:alpine -> ${ECR_REGISTRY}/${ECR_PREFIX}/redis-cart:${TAG}"
-          docker pull "redis:alpine"
-          docker tag "redis:alpine" "${ECR_REGISTRY}/${ECR_PREFIX}/redis-cart:${TAG}"
-          docker push "${ECR_REGISTRY}/${ECR_PREFIX}/redis-cart:${TAG}"
-
-      - name: 4.5. Quét bảo mật Trivy cho Frontend Image trên ECR
+      - name: 4.5. Quét bảo mật Trivy cho UI Image trên ECR
         uses: aquasecurity/trivy-action@master
         with:
-          image-ref: "${{ env.ECR_REGISTRY }}/${{ env.ECR_PREFIX }}/frontend:${{ inputs.image_tag || 'v0.10.7' }}"
+          image-ref: "${{ env.ECR_REGISTRY }}/${{ env.ECR_PREFIX }}/ui:${{ inputs.image_tag || '1.6.3' }}"
           format: 'table'
           severity: 'CRITICAL,HIGH'
           exit-code: '0'
@@ -185,16 +186,16 @@ jobs:
 
       - name: 5.2. Cập nhật Image Tag mới trong k8s/overlays/aws-eks/image-patch.yaml
         env:
-          TAG: ${{ inputs.image_tag || 'v0.10.7' }}
+          TAG: ${{ inputs.image_tag || '1.6.3' }}
         run: |
-          sed -i -E "s|(302913438297\.dkr\.ecr\.us-east-1\.amazonaws\.com/boutique-dev/[a-z-]+:)[^[:space:]]+|\1${TAG}|g" k8s/overlays/aws-eks/image-patch.yaml
+          sed -i -E "s|(302913438297\.dkr\.ecr\.us-east-1\.amazonaws\.com/retail-dev/[a-z-]+:)[^[:space:]]+|\1${TAG}|g" k8s/overlays/aws-eks/image-patch.yaml
           if git diff --quiet; then
             echo "Image tag đã ở phiên bản ${TAG}, không cần tạo commit mới."
           else
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add k8s/overlays/aws-eks/image-patch.yaml
-            git commit -m "chore(gitops): bump Online Boutique ECR image tag to ${TAG} [skip ci]"
+            git commit -m "chore(gitops): bump Retail Store ECR image tag to ${TAG} [skip ci]"
             git push
             echo "🚀 Đã cập nhật GitOps Desired State! ArgoCD sẽ tự động sync phiên bản ${TAG} xuống EKS."
           fi

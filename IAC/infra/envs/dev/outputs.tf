@@ -39,7 +39,7 @@ output "ecr_registry" {
 }
 
 output "ecr_repositories" {
-  description = "Danh sach ECR Repository URLs cho tung microservice Online Boutique"
+  description = "Danh sach ECR Repository URLs cho tung microservice Retail Store"
   value       = module.ecr.repository_urls
 }
 

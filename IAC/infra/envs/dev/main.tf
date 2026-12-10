@@ -144,24 +144,22 @@ resource "aws_instance" "rancher" {
   }
 }
 
-# ---------- AWS Native Registry: Amazon ECR (11 Microservices + Redis Cart) ----------
+# ---------- AWS Native Registry: Amazon ECR (5 App Services + 5 Datastores/Brokers) ----------
 module "ecr" {
   source = "../../modules/ecr"
 
   prefix = local.name
   repositories = [
-    "adservice",
-    "cartservice",
-    "checkoutservice",
-    "currencyservice",
-    "emailservice",
-    "frontend",
-    "loadgenerator",
-    "paymentservice",
-    "productcatalogservice",
-    "recommendationservice",
-    "shippingservice",
-    "redis-cart"
+    "ui",
+    "catalog",
+    "catalog-mysql",
+    "carts",
+    "carts-dynamodb",
+    "orders",
+    "orders-postgresql",
+    "orders-rabbitmq",
+    "checkout",
+    "checkout-redis"
   ]
 }
 

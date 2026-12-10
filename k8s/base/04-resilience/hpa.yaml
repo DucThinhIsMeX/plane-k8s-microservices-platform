@@ -1,15 +1,15 @@
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
-  name: frontend-hpa
-  namespace: boutique
+  name: ui-hpa
+  namespace: retail
   annotations:
     argocd.argoproj.io/sync-wave: "4"
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: frontend
+    name: ui
   minReplicas: 2
   maxReplicas: 5
   metrics:
@@ -23,15 +23,15 @@ spec:
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
-  name: checkoutservice-hpa
-  namespace: boutique
+  name: catalog-hpa
+  namespace: retail
   annotations:
     argocd.argoproj.io/sync-wave: "4"
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: checkoutservice
+    name: catalog
   minReplicas: 2
   maxReplicas: 5
   metrics:
@@ -45,38 +45,16 @@ spec:
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
-  name: productcatalogservice-hpa
-  namespace: boutique
+  name: carts-hpa
+  namespace: retail
   annotations:
     argocd.argoproj.io/sync-wave: "4"
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: productcatalogservice
-  minReplicas: 2
-  maxReplicas: 5
-  metrics:
-    - type: Resource
-      resource:
-        name: cpu
-        target:
-          type: Utilization
-          averageUtilization: 75
----
-apiVersion: autoscaling/v2
-kind: HorizontalPodAutoscaler
-metadata:
-  name: cartservice-hpa
-  namespace: boutique
-  annotations:
-    argocd.argoproj.io/sync-wave: "4"
-spec:
-  scaleTargetRef:
-    apiVersion: apps/v1
-    kind: Deployment
-    name: cartservice
-  minReplicas: 2
+    name: carts
+  minReplicas: 1
   maxReplicas: 4
   metrics:
     - type: Resource
@@ -89,15 +67,37 @@ spec:
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
-  name: recommendationservice-hpa
-  namespace: boutique
+  name: orders-hpa
+  namespace: retail
   annotations:
     argocd.argoproj.io/sync-wave: "4"
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: recommendationservice
+    name: orders
+  minReplicas: 1
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 75
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: checkout-hpa
+  namespace: retail
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: checkout
   minReplicas: 1
   maxReplicas: 4
   metrics:

@@ -1,0 +1,48 @@
+# Thu thập Prometheus Metrics trực tiếp từ 5 Retail Store Microservices (Spring Actuator + Go/Node /metrics)
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: retail-java-services
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  namespaceSelector:
+    matchNames:
+      - retail
+  selector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: ["ui", "carts", "orders"]
+      - key: app.kubernetes.io/component
+        operator: In
+        values: ["service"]
+  endpoints:
+    - port: http
+      path: /actuator/prometheus
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: retail-go-node-services
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  namespaceSelector:
+    matchNames:
+      - retail
+  selector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: ["catalog", "checkout"]
+      - key: app.kubernetes.io/component
+        operator: In
+        values: ["service"]
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s

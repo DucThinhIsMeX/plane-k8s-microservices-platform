@@ -1,35 +1,32 @@
 <#
 .SYNOPSIS
-    Sync all 11 Google Online Boutique v0.10.7 Microservices + redis-cart into Amazon ECR.
+    Sync all 5 AWS Retail Store v1.6.3 App Services + 5 Datastores/Brokers into Amazon ECR.
 #>
 param(
     [string]$Region = "us-east-1",
-    [string]$Tag = "v0.10.7",
-    [string]$Prefix = "boutique-dev"
+    [string]$Tag = "1.6.3",
+    [string]$Prefix = "retail-dev"
 )
 
 $ErrorActionPreference = "Stop"
 
 $AccountId = (aws sts get-caller-identity --query "Account" --output text)
 $Registry = "$AccountId.dkr.ecr.$Region.amazonaws.com"
-$UpstreamRegistry = "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo"
 
 Write-Host ">>> Logging into Amazon ECR: $Registry" -ForegroundColor Cyan
 aws ecr get-login-password --region $Region | docker login --username AWS --password-stdin $Registry
 
 $ImageMap = @{
-    "adservice"             = "$UpstreamRegistry/adservice:$Tag"
-    "cartservice"           = "$UpstreamRegistry/cartservice:$Tag"
-    "checkoutservice"       = "$UpstreamRegistry/checkoutservice:$Tag"
-    "currencyservice"       = "$UpstreamRegistry/currencyservice:$Tag"
-    "emailservice"          = "$UpstreamRegistry/emailservice:$Tag"
-    "frontend"              = "$UpstreamRegistry/frontend:$Tag"
-    "loadgenerator"         = "$UpstreamRegistry/loadgenerator:$Tag"
-    "paymentservice"        = "$UpstreamRegistry/paymentservice:$Tag"
-    "productcatalogservice" = "$UpstreamRegistry/productcatalogservice:$Tag"
-    "recommendationservice" = "$UpstreamRegistry/recommendationservice:$Tag"
-    "shippingservice"       = "$UpstreamRegistry/shippingservice:$Tag"
-    "redis-cart"            = "redis:alpine"
+    "ui"                = "public.ecr.aws/aws-containers/retail-store-sample-ui:$Tag"
+    "catalog"           = "public.ecr.aws/aws-containers/retail-store-sample-catalog:$Tag"
+    "carts"             = "public.ecr.aws/aws-containers/retail-store-sample-cart:$Tag"
+    "orders"            = "public.ecr.aws/aws-containers/retail-store-sample-orders:$Tag"
+    "checkout"          = "public.ecr.aws/aws-containers/retail-store-sample-checkout:$Tag"
+    "catalog-mysql"     = "public.ecr.aws/docker/library/mysql:8.0"
+    "carts-dynamodb"    = "public.ecr.aws/aws-dynamodb-local/aws-dynamodb-local:1.25.1"
+    "orders-postgresql" = "public.ecr.aws/docker/library/postgres:16.1"
+    "orders-rabbitmq"   = "public.ecr.aws/docker/library/rabbitmq:3-management"
+    "checkout-redis"    = "redis:6.0-alpine"
 }
 
 foreach ($svc in $ImageMap.Keys) {
@@ -41,4 +38,4 @@ foreach ($svc in $ImageMap.Keys) {
     docker push $dst
 }
 
-Write-Host "[OK] Synced all 12 Online Boutique images to Amazon ECR successfully!" -ForegroundColor Green
+Write-Host "[OK] Synced all 10 AWS Retail Store images to Amazon ECR successfully!" -ForegroundColor Green

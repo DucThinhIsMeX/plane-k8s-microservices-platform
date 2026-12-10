@@ -224,16 +224,23 @@ Redis 6.0-alpine")]
     end
 ```
 
-#### Bảng cấu hình chi tiết Microservices, Datastores & Resilience (`k8s/base/`, `k8s/overlays/aws-eks/`)
+#### Bảng cấu hình chi tiết Microservices, Tài nguyên Pod & Resilience (`k8s/base/`, `k8s/overlays/aws-eks/`)
 
-| Service | Ngôn ngữ / Công nghệ | Cổng (Service -> Container) | Datastore độc lập & Lưu trữ | HPA (`autoscaling/v2`) & PDB | NetworkPolicy cô lập |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **`ui`** | Java Spring Boot (`:1.6.3`) | `:80 -> :8080` | Stateless (đóng vai trò BFF / Gateway nội bộ) | HPA `2–5` Pods (CPU `70%`); PDB `minAvailable: 1` | Chỉ nhận từ `ingress-nginx` & `monitoring`; chỉ gọi `ui -> 4 services` + DNS. |
-| **`catalog`** | Go (`:1.6.3`) | `:80 -> :8080` | **MySQL 8.0** (`StatefulSet`, PVC `2Gi ebs-gp3`, `subPath: mysql`) | HPA `2–5` Pods (CPU `75%`); PDB `minAvailable: 1` | `catalog` chỉ nhận từ `ui` & `monitoring`; `catalog-mysql` chỉ nhận `:3306` từ `catalog`. |
-| **`carts`** | Java Spring Boot (`:1.6.3`) | `:80 -> :8080` | **DynamoDB Local `1.25.1`** (`Deployment`, table `Items`) | HPA `1–4` Pods (CPU `75%`) | `carts` chỉ nhận từ `ui` & `monitoring`; `carts-dynamodb` chỉ nhận `:8000` từ `carts`. |
-| **`orders`** | Java Spring Boot (`:1.6.3`) | `:80 -> :8080` | **PostgreSQL 16.1** (PVC `2Gi ebs-gp3`) + **RabbitMQ 3** (PVC `2Gi ebs-gp3`, `subPath: mnesia`) | HPA `1–4` Pods (CPU `75%`) | `orders` chỉ nhận từ `ui`, `checkout`, `monitoring`; DB/Broker chỉ nhận từ `orders`. |
-| **`checkout`** | Node.js (`:1.6.3`) | `:80 -> :8080` | **Redis `6.0-alpine`** (`Deployment`, cache giỏ thanh toán) | HPA `1–4` Pods (CPU `75%`) | `checkout` chỉ nhận từ `ui` & `monitoring`; chỉ gọi `checkout-redis:6379` và `orders:80`. |
+| Service | Ngôn ngữ / Công nghệ | Cổng | `Requests` → `Limits` (CPU · RAM) | Datastore độc lập & Lưu trữ | HPA (`autoscaling/v2`) & PDB | NetworkPolicy cô lập |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **`ui`** | Java Spring Boot (`:1.6.3`) | `:80 -> :8080` | Req `150m` · `384Mi`<br>Lim `500m` · `512Mi` | Stateless (BFF / Gateway nội bộ) | HPA `2–5` Pods · `70%` (`105m`/Pod)<br>PDB `minAvailable: 1` | Chỉ nhận từ `ingress-nginx` & `monitoring`; chỉ gọi `4` backend services + DNS. |
+| **`catalog`** | Go (`:1.6.3`) | `:80 -> :8080` | Req `100m` · `128Mi`<br>Lim `400m` · `256Mi` | **MySQL 8.0** (PVC `2Gi`, `subPath: mysql`; DB Req `100m`/`256Mi`) | HPA `2–5` Pods · `75%` (`75m`/Pod)<br>PDB `minAvailable: 1` | `catalog` chỉ nhận từ `ui` & `monitoring`; `catalog-mysql` chỉ nhận `:3306` từ `catalog`. |
+| **`carts`** | Java Spring Boot (`:1.6.3`) | `:80 -> :8080` | Req `150m` · `384Mi`<br>Lim `500m` · `512Mi` | **DynamoDB Local `1.25.1`** (DB Req `100m`/`256Mi`) | HPA `1–4` Pods · `75%` (`112.5m`/Pod) | `carts` chỉ nhận từ `ui` & `monitoring`; `carts-dynamodb` chỉ nhận `:8000` từ `carts`. |
+| **`orders`** | Java Spring Boot (`:1.6.3`) | `:80 -> :8080` | Req `150m` · `384Mi`<br>Lim `500m` · `512Mi` | **PostgreSQL 16.1** (`2Gi`, `100m`/`192Mi`) + **RabbitMQ 3** (`2Gi`, `100m`/`256Mi`) | HPA `1–4` Pods · `75%` (`112.5m`/Pod) | `orders` chỉ nhận từ `ui`, `checkout`, `monitoring`; DB/Broker chỉ nhận từ `orders`. |
+| **`checkout`** | Node.js (`:1.6.3`) | `:80 -> :8080` | Req `100m` · `128Mi`<br>Lim `300m` · `256Mi` | **Redis `6.0-alpine`** (DB Req `50m`/`64Mi`) | HPA `1–4` Pods · `75%` (`75m`/Pod) | `checkout` chỉ nhận từ `ui` & `monitoring`; chỉ gọi `checkout-redis:6379` và `orders:80`. |
 
+- **Giải thích cơ chế tính và lý do chọn ngưỡng HPA (`70%` / `75%`) & Tài nguyên Pod:**
+  - **Cơ sở tính toán của Kubernetes HPA (`averageUtilization`):** Tỷ lệ `%` của HPA **không tính trên tổng CPU của Worker Node hay `limits`**, mà tính trên **`resources.requests.cpu`** của mỗi Pod. Ví dụ: `ui` có `requests.cpu = 150m` với ngưỡng `70%` nghĩa là HPA kích hoạt scale-out khi mức tiêu thụ trung bình vượt **`105m` (`0.105` vCPU)/Pod**; `catalog` và `checkout` có `requests.cpu = 100m` với ngưỡng `75%` tương ứng **`75m`/Pod**; `carts` và `orders` (`150m`) tương ứng **`112.5m`/Pod**.
+  - **Phân bổ tài nguyên theo runtime:** Nhóm dịch vụ **Java Spring Boot** (`ui`, `carts`, `orders`) cần bộ nhớ heap JVM lớn khi khởi động và xử lý nên cấu hình `150m` CPU / `384Mi` RAM (`limit 500m / 512Mi`); trong khi **Go** (`catalog`) và **Node.js** (`checkout`) gọn nhẹ hơn nên chỉ cần `100m` CPU / `128Mi` RAM (`limit 300–400m / 256Mi`).
+  - **Vì sao chọn ngưỡng `70%` cho `ui` và `75%` cho các service backend:**
+    1. **Ưu tiên tuyến đầu (`ui`):** `ui` nhận toàn bộ traffic từ Ingress và đóng vai trò BFF điều phối 4 backend, nên đặt `minReplicas = 2`, `PDB minAvailable = 1` và ngưỡng scale sớm hơn (`70%` = `105m`) để tránh thắt cổ chai ở tầng tiếp nhận.
+    2. **Dự phòng khoảng đệm khởi động (`25%–30%`):** Khi tải vượt `75%` của `requests` (`75m–112.5m`), Pod vẫn còn dư dải CPU kéo dài lên tới `limits` (`300m–500m`) để phục vụ request trong lúc Pod mới đang boot/warm-up JVM, không bị nghẽn đột ngột.
+    3. **Chống scale nhiễu (Flapping) & vừa quỹ node `4 x t3.medium`:** Mức CPU nền lúc nhàn rỗi đo thực tế đạt `1%–8%`; ngưỡng `70%–75%` giúp không scale nhầm khi có dao động nhỏ, đồng thời tổng tài nguyên khi scale lên trần (`maxReplicas = 4–5`) vẫn nằm gọn trong năng lực của cụm `4` node `t3.medium` (`8` vCPU, `16` GiB RAM).
 - **Lưu trữ bền vững (`StorageClass/ebs-gp3`):** Thay thế `emptyDir` trong `base` bằng **AWS EBS `gp3`** qua Kustomize Strategic Merge Patch (`emptyDir: null` + `persistentVolumeClaim`) tại [storage-pvc-patch.yaml](k8s/overlays/aws-eks/storage-pvc-patch.yaml) và [datastore-pvcs.yaml](k8s/overlays/aws-eks/datastore-pvcs.yaml), gắn `subPath` để tránh xung đột thư mục `lost+found` trên phân vùng `ext4`.
 
 ---

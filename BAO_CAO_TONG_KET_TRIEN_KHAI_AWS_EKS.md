@@ -134,7 +134,7 @@ retail-dev/ui, catalog, carts, orders, checkout
     PRIV1 & PRIV2 -->|"0.0.0.0/0 Outbound"| PUB1
     PRIV1 & PRIV2 -->|"S3 Prefix List"| VPCE
     VPCE --> S3
-    PRIV1 & PRIV2 -.->|"Pull Images qua IAM LabRole"| ECR
+    PRIV1 & PRIV2 -.->|"Pull Images qua IAM Node Role"| ECR
 ```
 
 #### Cấu hình chi tiết Hạ tầng (`IAC/`)
@@ -144,7 +144,7 @@ retail-dev/ui, catalog, carts, orders, checkout
 | **Mạng Multi-AZ** | Module `network` (`vpc-0da59e3802599ed6e`) | VPC `10.0.0.0/16`, `2` Public Subnets (`10.0.1.0/24`, `10.0.2.0/24`), `2` Private Subnets (`10.0.11.0/24`, `10.0.12.0/24`). | Phân tách vùng biên công khai và vùng tính toán nội bộ trên `us-east-1a` & `us-east-1b`. | [main.tf](IAC/infra/modules/network/main.tf) |
 | **NAT & Định tuyến nội bộ** | `aws_nat_gateway`, `aws_vpc_endpoint` | **AWS Managed NAT Gateway** (`EIP: 34.234.125.145`) + **S3 VPC Gateway Endpoint**. | Thay thế hoàn toàn EC2 NAT/Bastion tự quản trị; pull image layer từ S3 nội bộ không qua NAT. | [main.tf](IAC/infra/modules/network/main.tf) |
 | **Cụm Kubernetes** | Module `eks` (`retail-dev-eks`) | **Amazon EKS `v1.35`**, Managed Node Group `4 x t3.medium` (`min = 2`, `max = 5`, `ON_DEMAND`), đặt hoàn toàn trong Private Subnets. | AWS quản lý 24/7 Control Plane (`kube-apiserver`, `etcd`); loại bỏ hoàn toàn EC2 Rancher Server. | [main.tf](IAC/infra/modules/eks/main.tf) |
-| **Bảo mật Node IAM** | `terraform_data.eks_nodes_imdsv2` | Bật EC2 IMDSv2 với `http_put_response_hop_limit = 2`, gắn IAM `LabRole`. | Cho phép Pod bên trong container sử dụng quyền IAM của Node (pull ECR, tạo EBS) không cần Access Key tĩnh. | [main.tf](IAC/infra/modules/eks/main.tf) |
+| **Bảo mật Node IAM** | `terraform_data.eks_nodes_imdsv2` | Bật EC2 IMDSv2 với `http_put_response_hop_limit = 2`, gắn IAM Node Role. | Cho phép Pod bên trong container sử dụng quyền IAM của Node (pull ECR, tạo EBS) không cần Access Key tĩnh. | [main.tf](IAC/infra/modules/eks/main.tf) |
 | **Container Registry** | Module `ecr` (`retail-dev/*`) | `10` Private Repositories (`image_tag_mutability = IMMUTABLE`, `scan_on_push = true`, AES256, giữ `10` images gần nhất). | Cô lập toàn bộ image ứng dụng và datastore khỏi phụ thuộc mạng ngoài; chống ghi đè tag. | [main.tf](IAC/infra/envs/dev/main.tf) |
 
 ---

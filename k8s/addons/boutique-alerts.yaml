@@ -1,0 +1,51 @@
+# Quy tắc cảnh báo tự động cho hệ thống Online Boutique Microservices (PrometheusRule)
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: boutique-platform-alerts
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  groups:
+    - name: boutique.rules
+      rules:
+        - alert: BoutiquePodCrashLooping
+          expr: rate(kube_pod_container_status_restarts_total{namespace="boutique"}[5m]) > 0
+          for: 1m
+          labels:
+            severity: critical
+            service: boutique
+          annotations:
+            summary: "Pod {{ $labels.pod }} đang bị CrashLoopBackOff / Restart liên tục"
+            description: "Container {{ $labels.container }} trong namespace {{ $labels.namespace }} vừa restart bất thường."
+
+        - alert: BoutiquePodNotReady
+          expr: sum by (pod) (kube_pod_status_ready{namespace="boutique", condition="true"}) == 0
+          for: 2m
+          labels:
+            severity: warning
+            service: boutique
+          annotations:
+            summary: "Pod {{ $labels.pod }} chưa sẵn sàng (NotReady > 2 phút)"
+            description: "Kiểm tra ReadinessProbe (gRPC/HTTP) hoặc tài nguyên CPU/RAM trên Worker Node."
+
+        - alert: BoutiqueHighCPUUsage
+          expr: sum by (pod) (rate(container_cpu_usage_seconds_total{namespace="boutique", container!=""}[2m])) > 0.3
+          for: 2m
+          labels:
+            severity: warning
+            service: boutique
+          annotations:
+            summary: "Pod {{ $labels.pod }} tiêu thụ CPU cao (> 300m)"
+            description: "Kiểm tra lưu lượng truy cập và trạng thái HPA Auto-scaling."
+
+        - alert: BoutiqueHPAMaxedOut
+          expr: kube_horizontalpodautoscaler_status_current_replicas{namespace="boutique"} >= kube_horizontalpodautoscaler_spec_max_replicas{namespace="boutique"}
+          for: 2m
+          labels:
+            severity: warning
+            service: boutique
+          annotations:
+            summary: "HPA {{ $labels.horizontalpodautoscaler }} đã chạm ngưỡng tối đa"
+            description: "Số lượng Pod đang đạt mức trần maxReplicas, cân nhắc tăng giới hạn Node hoặc maxReplicas."

@@ -1,4 +1,4 @@
-name: CI/CD DevSecOps & GitOps Pipeline - Plane Platform
+name: CI/CD DevSecOps & GitOps Pipeline - Online Boutique Platform
 
 on:
   push:
@@ -12,14 +12,14 @@ on:
   workflow_dispatch:
     inputs:
       sync_ecr:
-        description: 'Đồng bộ & Quét Docker Images lên Amazon ECR (cần AWS Credentials còn hạn trong Secrets)'
+        description: 'Đồng bộ & Quét 12 Docker Images Online Boutique lên Amazon ECR'
         required: false
         default: false
         type: boolean
       image_tag:
-        description: 'Phiên bản Plane Image cần đồng bộ'
+        description: 'Phiên bản Online Boutique Image cần đồng bộ'
         required: false
-        default: 'v1.5.0'
+        default: 'v0.10.7'
         type: string
 
 permissions:
@@ -29,7 +29,7 @@ permissions:
 env:
   AWS_REGION: us-east-1
   ECR_REGISTRY: 302913438297.dkr.ecr.us-east-1.amazonaws.com
-  ECR_PREFIX: plane-dev
+  ECR_PREFIX: boutique-dev
 
 jobs:
   # =========================================================================
@@ -50,7 +50,7 @@ jobs:
       - name: 1.3. Kiểm tra chuẩn định dạng HCL (terraform fmt)
         run: terraform fmt -check -recursive IAC/
 
-      - name: 1.4. Kiểm tra tính hợp lệ cấu hình EKS/RDS/VPC/Secrets
+      - name: 1.4. Kiểm tra tính hợp lệ cấu hình EKS/VPC/ECR
         run: |
           terraform -chdir=IAC/infra/bootstrap init -backend=false
           terraform -chdir=IAC/infra/bootstrap validate
@@ -74,7 +74,6 @@ jobs:
           scan-ref: '.'
           format: 'table'
           severity: 'CRITICAL,HIGH'
-          skip-dirs: 'apps'
           exit-code: '0'
 
   # =========================================================================
@@ -116,7 +115,7 @@ jobs:
           "
 
   # =========================================================================
-  # GIAI ĐOẠN 4: ĐỒNG BỘ, QUÉT LỖ HỔNG & PUSH 8 IMAGES LÊN AMAZON ECR
+  # GIAI ĐOẠN 4: ĐỒNG BỘ, QUÉT LỖ HỔNG & PUSH 12 IMAGES LÊN AMAZON ECR
   # Kích hoạt khi bấm Run Workflow (sync_ecr=true) hoặc bật biến ENABLE_ECR_SYNC
   # =========================================================================
   ecr-sync-and-scan:
@@ -139,23 +138,19 @@ jobs:
       - name: 4.3. Đăng nhập Amazon ECR
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: 4.4. Pull, Quét lỗ hổng Trivy & Push 8 Microservices lên ECR
+      - name: 4.4. Pull & Push 11 Online Boutique Microservices + Redis lên ECR
         env:
-          TAG: ${{ inputs.image_tag || 'v1.5.0' }}
+          TAG: ${{ inputs.image_tag || 'v0.10.7' }}
+          UPSTREAM: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo
         run: |
-          declare -A IMAGE_MAP=(
-            ["plane-api"]="makeplane/plane-backend"
-            ["plane-worker"]="makeplane/plane-backend"
-            ["plane-beat"]="makeplane/plane-backend"
-            ["plane-migrator"]="makeplane/plane-backend"
-            ["plane-frontend"]="makeplane/plane-frontend"
-            ["plane-admin"]="makeplane/plane-admin"
-            ["plane-space"]="makeplane/plane-space"
-            ["plane-live"]="makeplane/plane-live"
+          SERVICES=(
+            adservice cartservice checkoutservice currencyservice
+            emailservice frontend loadgenerator paymentservice
+            productcatalogservice recommendationservice shippingservice
           )
 
-          for SVC in "${!IMAGE_MAP[@]}"; do
-            SRC="${IMAGE_MAP[$SVC]}:${TAG}"
+          for SVC in "${SERVICES[@]}"; do
+            SRC="${UPSTREAM}/${SVC}:${TAG}"
             DST="${ECR_REGISTRY}/${ECR_PREFIX}/${SVC}:${TAG}"
             echo ">>> Đang xử lý ${SVC}: ${SRC} -> ${DST}"
             docker pull "${SRC}"
@@ -163,10 +158,15 @@ jobs:
             docker push "${DST}"
           done
 
-      - name: 4.5. Quét bảo mật Trivy cho Backend Image trên ECR
+          echo ">>> Đang xử lý redis-cart: redis:alpine -> ${ECR_REGISTRY}/${ECR_PREFIX}/redis-cart:${TAG}"
+          docker pull "redis:alpine"
+          docker tag "redis:alpine" "${ECR_REGISTRY}/${ECR_PREFIX}/redis-cart:${TAG}"
+          docker push "${ECR_REGISTRY}/${ECR_PREFIX}/redis-cart:${TAG}"
+
+      - name: 4.5. Quét bảo mật Trivy cho Frontend Image trên ECR
         uses: aquasecurity/trivy-action@master
         with:
-          image-ref: "${{ env.ECR_REGISTRY }}/${{ env.ECR_PREFIX }}/plane-api:${{ inputs.image_tag || 'v1.5.0' }}"
+          image-ref: "${{ env.ECR_REGISTRY }}/${{ env.ECR_PREFIX }}/frontend:${{ inputs.image_tag || 'v0.10.7' }}"
           format: 'table'
           severity: 'CRITICAL,HIGH'
           exit-code: '0'
@@ -185,16 +185,16 @@ jobs:
 
       - name: 5.2. Cập nhật Image Tag mới trong k8s/overlays/aws-eks/image-patch.yaml
         env:
-          TAG: ${{ inputs.image_tag || 'v1.5.0' }}
+          TAG: ${{ inputs.image_tag || 'v0.10.7' }}
         run: |
-          sed -i -E "s|(302913438297\.dkr\.ecr\.us-east-1\.amazonaws\.com/plane-dev/plane-[a-z]+:)[^[:space:]]+|\1${TAG}|g" k8s/overlays/aws-eks/image-patch.yaml
+          sed -i -E "s|(302913438297\.dkr\.ecr\.us-east-1\.amazonaws\.com/boutique-dev/[a-z-]+:)[^[:space:]]+|\1${TAG}|g" k8s/overlays/aws-eks/image-patch.yaml
           if git diff --quiet; then
             echo "Image tag đã ở phiên bản ${TAG}, không cần tạo commit mới."
           else
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add k8s/overlays/aws-eks/image-patch.yaml
-            git commit -m "chore(gitops): bump Plane ECR image tag to ${TAG} [skip ci]"
+            git commit -m "chore(gitops): bump Online Boutique ECR image tag to ${TAG} [skip ci]"
             git push
             echo "🚀 Đã cập nhật GitOps Desired State! ArgoCD sẽ tự động sync phiên bản ${TAG} xuống EKS."
           fi

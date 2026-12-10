@@ -1,21 +1,19 @@
 <#
 .SYNOPSIS
-    1-Click setup full EKS Cluster Add-ons (synced with live production stack):
+    1-Click setup full EKS Cluster Add-ons for Online Boutique:
     1. AWS EBS CSI Driver Add-on + ebs-gp3 StorageClass
-    2. Metrics Server (for HPA CPU/Memory autoscaling)
+    2. Metrics Server (for HPA CPU autoscaling)
     3. NGINX Ingress Controller (AWS NLB in Public Subnets)
     4. cert-manager + Let's Encrypt ClusterIssuer (HTTPS TLS)
-    5. External Secrets Operator (AWS Secrets Manager -> K8s Secret)
-    6. ArgoCD GitOps Engine & Plane Application
-    7. PLG Observability (Prometheus + Grafana + Loki + Promtail + Alerts + AIOps Guardian)
+    5. ArgoCD GitOps Engine & Online Boutique Application
+    6. PLG Observability (Prometheus + Grafana + Loki + Promtail + Alerts + AIOps Guardian)
 .EXAMPLE
     .\scripts\setup-eks-addons.ps1
     .\scripts\setup-eks-addons.ps1 -UpdateSslipDomain -GeminiApiKey "..." -TelegramBotToken "..." -TelegramChatId "..."
 #>
 param(
-    [string]$ClusterName = "plane-dev-eks",
+    [string]$ClusterName = "boutique-dev-eks",
     [string]$Region = "us-east-1",
-    [switch]$InstallMonitoring,
     [switch]$SkipMonitoring,
     [switch]$UpdateSslipDomain,
     [string]$GeminiApiKey = $env:GEMINI_API_KEY,
@@ -56,7 +54,6 @@ kubectl apply -f k8s/addons/ebs-storageclass.yaml
 Write-Host ">>> 3. Updating Helm repositories..." -ForegroundColor Cyan
 & $HelmExe repo add ingress-nginx https://kubernetes.github.io/ingress-nginx
 & $HelmExe repo add jetstack https://charts.jetstack.io
-& $HelmExe repo add external-secrets https://charts.external-secrets.io
 & $HelmExe repo add argo https://argoproj.github.io/argo-helm
 if (-not $SkipMonitoring) {
     & $HelmExe repo add prometheus-community https://prometheus-community.github.io/helm-charts
@@ -78,19 +75,14 @@ Write-Host ">>> 6. Installing cert-manager & Let's Encrypt ClusterIssuer..." -Fo
     --set crds.enabled=true --wait
 kubectl apply -f k8s/addons/cert-manager-issuers.yaml
 
-Write-Host ">>> 7. Installing External Secrets Operator..." -ForegroundColor Cyan
-& $HelmExe upgrade --install external-secrets external-secrets/external-secrets `
-    --namespace external-secrets --create-namespace `
-    --set installCRDs=true --wait
-
-Write-Host ">>> 8. Installing ArgoCD & Plane GitOps Application..." -ForegroundColor Cyan
+Write-Host ">>> 7. Installing ArgoCD & Online Boutique GitOps Application..." -ForegroundColor Cyan
 & $HelmExe upgrade --install argocd argo/argo-cd `
     --namespace argocd --create-namespace `
     --set server.service.type=LoadBalancer --wait
 kubectl apply -f k8s/99-argocd/application.yaml
 
 if (-not $SkipMonitoring) {
-    Write-Host ">>> 9. Installing PLG Observability (Prometheus, Grafana, Loki, Alerts) & AIOps Guardian..." -ForegroundColor Cyan
+    Write-Host ">>> 8. Installing PLG Observability (Prometheus, Grafana, Loki, Alerts) & AIOps Guardian..." -ForegroundColor Cyan
     & $HelmExe upgrade --install monitoring prometheus-community/kube-prometheus-stack `
         --namespace monitoring --create-namespace `
         -f k8s/addons/monitoring-values.yaml --wait
@@ -100,8 +92,8 @@ if (-not $SkipMonitoring) {
         -f k8s/addons/loki-values.yaml --wait
 
     kubectl apply -f k8s/addons/loki-datasource.yaml
-    kubectl apply -f k8s/addons/plane-grafana-dashboard.yaml
-    kubectl apply -f k8s/addons/plane-alerts.yaml
+    kubectl apply -f k8s/addons/boutique-grafana-dashboard.yaml
+    kubectl apply -f k8s/addons/boutique-alerts.yaml
     kubectl apply -f k8s/addons/alertmanager-aiops-config.yaml
 
     if ($GeminiApiKey -or $TelegramBotToken -or $TelegramChatId -or $DiscordWebhookUrl) {
@@ -120,7 +112,7 @@ if (-not $SkipMonitoring) {
     kubectl apply -f k8s/addons/aiops-ingress.yaml
 }
 
-Write-Host "`n>>> 10. Resolving Ingress NLB endpoint & sslip.io domain..." -ForegroundColor Cyan
+Write-Host "`n>>> 9. Resolving Ingress NLB endpoint & sslip.io domain..." -ForegroundColor Cyan
 $nlbHost = ""
 for ($i = 0; $i -lt 12; $i++) {
     $nlbHost = (kubectl get svc -n ingress-nginx ingress-nginx-controller -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>$null)
@@ -144,10 +136,9 @@ if ($nlbHost) {
 
 if ($nlbIp) {
     Write-Host "NLB Hostname: $nlbHost"
-    Write-Host "NLB Public IPv4: $nlbIp (sslip.io domain: plane.$nlbIp.sslip.io)" -ForegroundColor Green
+    Write-Host "NLB Public IPv4: $nlbIp (sslip.io domain: shop.$nlbIp.sslip.io)" -ForegroundColor Green
     if ($UpdateSslipDomain) {
         $filesToUpdate = @(
-            "k8s/overlays/aws-eks/config-patch.yaml",
             "k8s/overlays/aws-eks/ingress-tls-patch.yaml",
             "k8s/addons/aiops-ingress.yaml"
         )
@@ -156,7 +147,7 @@ if ($nlbIp) {
                 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
                 $fullPath = (Resolve-Path $file).Path
                 $content = [System.IO.File]::ReadAllText($fullPath, $utf8NoBom)
-                $updated = [regex]::Replace($content, '(plane|aiops)\.\d{1,3}(?:\.\d{1,3}){3}\.sslip\.io', "`$1.$nlbIp.sslip.io")
+                $updated = [regex]::Replace($content, '(shop|aiops)\.\d{1,3}(?:\.\d{1,3}){3}\.sslip\.io', "`$1.$nlbIp.sslip.io")
                 if ($updated -ne $content) {
                     [System.IO.File]::WriteAllText($fullPath, $updated, $utf8NoBom)
                     Write-Host "Updated sslip.io IP -> $nlbIp in $file" -ForegroundColor Yellow
@@ -171,8 +162,8 @@ if ($nlbIp) {
 Write-Host "`n============================================================" -ForegroundColor Green
 Write-Host "[OK] Full EKS Add-ons, PLG & AIOps installation complete!" -ForegroundColor Green
 Write-Host "Check endpoints:"
-Write-Host "  Plane App : https://plane.$nlbIp.sslip.io"
-Write-Host "  AIOps UI  : https://aiops.$nlbIp.sslip.io"
-Write-Host "  ArgoCD LB : kubectl get svc -n argocd argocd-server"
-Write-Host "  Grafana LB: kubectl get svc -n monitoring monitoring-grafana"
+Write-Host "  Online Boutique : https://shop.$nlbIp.sslip.io"
+Write-Host "  AIOps UI        : https://aiops.$nlbIp.sslip.io"
+Write-Host "  ArgoCD LB       : kubectl get svc -n argocd argocd-server"
+Write-Host "  Grafana LB      : kubectl get svc -n monitoring monitoring-grafana"
 Write-Host "============================================================" -ForegroundColor Green

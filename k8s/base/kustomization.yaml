@@ -3,18 +3,19 @@ kind: Kustomization
 
 resources:
   - 00-namespace.yaml
-  - 01-configs/configmap.yaml
-  - 02-broker/redis.yaml
-  - 02-broker/rabbitmq.yaml
-  - 03-services/plane-migrator.yaml
-  - 03-services/plane-api.yaml
-  - 03-services/plane-frontend.yaml
-  - 03-services/plane-admin.yaml
-  - 03-services/plane-space.yaml
-  - 03-services/plane-live.yaml
-  - 03-services/plane-worker.yaml
-  - 03-services/plane-beat.yaml
-  - 04-ingress/ingress.yaml
-  - 05-resilience/hpa.yaml
-  - 05-resilience/pdb.yaml
-  - 05-resilience/network-policy.yaml
+  - 01-datastore/redis-cart.yaml
+  - 02-microservices/adservice.yaml
+  - 02-microservices/cartservice.yaml
+  - 02-microservices/checkoutservice.yaml
+  - 02-microservices/currencyservice.yaml
+  - 02-microservices/emailservice.yaml
+  - 02-microservices/frontend.yaml
+  - 02-microservices/loadgenerator.yaml
+  - 02-microservices/paymentservice.yaml
+  - 02-microservices/productcatalogservice.yaml
+  - 02-microservices/recommendationservice.yaml
+  - 02-microservices/shippingservice.yaml
+  - 03-ingress/ingress.yaml
+  - 04-resilience/hpa.yaml
+  - 04-resilience/pdb.yaml
+  - 04-resilience/network-policies.yaml

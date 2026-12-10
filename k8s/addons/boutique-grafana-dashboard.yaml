@@ -1,0 +1,92 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: boutique-custom-dashboard
+  namespace: monitoring
+  labels:
+    grafana_dashboard: "1"
+data:
+  boutique-overview.json: |
+    {
+      "annotations": { "list": [] },
+      "editable": true,
+      "fiscalYearStartMonth": 0,
+      "graphTooltip": 1,
+      "id": null,
+      "links": [],
+      "panels": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "short" } },
+          "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+          "id": 1,
+          "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [{ "expr": "count(kube_pod_status_ready{namespace=\"boutique\", condition=\"true\"} == 1)", "legendFormat": "Ready Pods", "refId": "A" }],
+          "title": "Online Boutique Ready Pods",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "short" } },
+          "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+          "id": 2,
+          "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [{ "expr": "kube_horizontalpodautoscaler_status_current_replicas{namespace=\"boutique\", horizontalpodautoscaler=\"frontend-hpa\"}", "legendFormat": "Frontend Replicas", "refId": "A" }],
+          "title": "Frontend HPA Replicas",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "reqps" } },
+          "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+          "id": 3,
+          "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [{ "expr": "sum(rate(nginx_ingress_controller_requests{exported_namespace=\"boutique\"}[1m]))", "legendFormat": "RPS", "refId": "A" }],
+          "title": "Ingress Request Rate (req/s)",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "short" } },
+          "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+          "id": 4,
+          "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [{ "expr": "sum(increase(kube_pod_container_status_restarts_total{namespace=\"boutique\"}[1h]))", "legendFormat": "Restarts (1h)", "refId": "A" }],
+          "title": "Boutique Container Restarts (1h)",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "cores" } },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+          "id": 5,
+          "targets": [{ "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"boutique\", container!=\"\"}[2m]))", "legendFormat": "{{pod}}", "refId": "A" }],
+          "title": "CPU Usage by Microservice Pod",
+          "type": "timeseries"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "bytes" } },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+          "id": 6,
+          "targets": [{ "expr": "sum by (pod) (container_memory_working_set_bytes{namespace=\"boutique\", container!=\"\"})", "legendFormat": "{{pod}}", "refId": "A" }],
+          "title": "Memory Usage by Microservice Pod",
+          "type": "timeseries"
+        },
+        {
+          "datasource": { "type": "loki", "uid": "" },
+          "gridPos": { "h": 9, "w": 24, "x": 0, "y": 12 },
+          "id": 7,
+          "options": { "showTime": true, "wrapLogMessage": true, "enableLogDetails": true },
+          "targets": [{ "expr": "{namespace=\"boutique\"}", "refId": "A" }],
+          "title": "Online Boutique Microservices Live Logs (Loki + Promtail)",
+          "type": "logs"
+        }
+      ],
+      "refresh": "10s",
+      "schemaVersion": 39,
+      "tags": ["online-boutique", "eks", "devops"],
+      "time": { "from": "now-30m", "to": "now" },
+      "title": "Online Boutique Microservices & AWS EKS Overview (PLG Stack)",
+      "uid": "boutique-eks-overview"
+    }

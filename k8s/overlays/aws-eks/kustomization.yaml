@@ -3,11 +3,9 @@ kind: Kustomization
 
 resources:
   - ../../base
-  - external-secret.yaml
-  - rabbitmq-pvc.yaml
+  - redis-pvc.yaml
 
 patches:
   - path: image-patch.yaml
-  - path: config-patch.yaml
-  - path: rabbitmq-pvc-patch.yaml
+  - path: redis-pvc-patch.yaml
   - path: ingress-tls-patch.yaml

@@ -1,85 +1,53 @@
-# BÁO CÁO TỔNG KẾT TRIỂN KHAI NỀN TẢNG VẬN HÀNH MICROSERVICES TRÊN KUBERNETES & AWS CLOUD
+# BÁO CÁO KIẾN TRÚC & KẾ HOẠCH TRIỂN KHAI NỀN TẢNG MICROSERVICES TRÊN KUBERNETES & AWS CLOUD
 
 > **Học phần:** NT114.R11 - Đồ án chuyên ngành (HK1, Năm học 2026–2027)  
 > **Đề tài:** Nghiên cứu và xây dựng nền tảng vận hành ứng dụng microservices trên Kubernetes *(Building a Platform for Deploying and Operating Microservices on Kubernetes)*  
 > **Giảng viên hướng dẫn:** ThS. Văn Thiên Luân  
 > **Sinh viên thực hiện:** Đào Đức Thịnh (`23521495` — Chủ nhiệm đề tài), Nguyễn Bá Thiện (`23521480`)  
-> **Link project gốc (Upstream Plane HQ):** https://github.com/makeplane/plane *(Plane v1.5.0 Community Edition)*  
-> **Link kho lưu trữ triển khai đồ án (GitOps & IaC):** https://github.com/DucThinhIsMeX/plane-k8s-microservices-platform  
+> **Link ứng dụng gốc (Upstream Online Boutique):** https://github.com/GoogleCloudPlatform/microservices-demo *(v0.10.7)*  
+> **Link kho lưu trữ đồ án (GitOps & IaC):** https://github.com/DucThinhIsMeX/plane-k8s-microservices-platform *(bản cũ lưu tại nhánh `archive/plane`)*  
 > **Môi trường Cloud:** Amazon Web Services — Region `us-east-1` (AWS Academy Learner Lab)
 
 ---
 
 ## 1. Tóm tắt tổng quan (Executive Summary)
 
-- **Mục tiêu:** Tự chủ xây dựng và vận hành nền tảng triển khai ứng dụng microservices thực tế (**Plane v1.5.0**, phát triển từ project gốc `makeplane/plane`) trên **Amazon EKS** theo chuẩn Cloud-Native, DevSecOps và GitOps.
-- **Phạm vi công việc:** Thực hiện từ bước thiết kế mạng Multi-AZ VPC, khởi tạo cụm **Amazon EKS (`v1.35`)**, dịch vụ dữ liệu quản lý (**RDS PostgreSQL 16**, **Amazon S3**, **Amazon ECR**, **AWS Secrets Manager**), cài đặt **EBS CSI**, **NGINX Ingress (NLB)**, **cert-manager (HTTPS Let's Encrypt)**, **External Secrets Operator**, **ArgoCD**, bộ giám sát **PLG (Prometheus–Loki–Grafana)** đến tích hợp **AIOps (Gemini AI + Telegram)**.
-- **Kết quả đạt được:** Vận hành đồng bộ đủ **8 microservices** của Plane và **15 pods** thuộc hệ thống PLG/AIOps trên cụm EKS 4 nodes; chứng chỉ HTTPS hợp lệ; cảnh báo sự cố phân tích qua Gemini AI gửi về Telegram hoạt động End-to-End; kiểm chứng `HPA` tự co giãn `2 → 5` pods và chịu lỗi không gián đoạn (`17/17 HTTP 200`), đồng thời chuẩn hóa hạ tầng thành mã Terraform và dọn sạch `84` tài nguyên AWS sau kiểm thử.
+- **Mục tiêu:** Xây dựng nền tảng triển khai và vận hành kiến trúc microservices tách bạch chuẩn Cloud-Native trên **Amazon EKS**, sử dụng ứng dụng thực nghiệm **Google Online Boutique (`v0.10.7`)** gồm **11 microservices đa ngôn ngữ (Polyglot)** giao tiếp qua **gRPC** cùng **`redis-cart`**.
+- **Phạm vi công việc:** Thiết kế mạng Multi-AZ VPC, cụm **Amazon EKS (`v1.35`)**, **12 kho Amazon ECR**, **AWS EBS CSI (`ebs-gp3`)**, **NGINX Ingress (AWS NLB)**, **cert-manager (HTTPS Let's Encrypt)**, **ArgoCD GitOps**, **13 Zero-Trust NetworkPolicy** phân tách từng dịch vụ, **HPA/PDB**, giám sát **PLG (Prometheus–Loki–Grafana)** và **AIOps Guardian (Gemini AI + Telegram)**.
+- **Trạng thái hiện tại:** Đã hoàn tất chuyển đổi toàn bộ mã nguồn IaC ([IAC/](IAC)), bộ manifest Kubernetes ([k8s/](k8s)), pipeline CI/CD ([ci-cd.yml](.github/workflows/ci-cd.yml)) và kịch bản tự động ([scripts/](scripts)); sẵn sàng triển khai lên AWS EKS để kiểm chứng trực tiếp.
 
 ---
 
 ## 2. Kiến trúc & Môi trường triển khai
 
-### 2.1. Sơ đồ mô hình chức năng & luồng nghiệp vụ ứng dụng Plane
-
+### 2.1. Sơ đồ 11 Microservices Polyglot & Luồng giao tiếp gRPC
 
 ```mermaid
 flowchart TB
-    subgraph USERS["Nhóm Người dùng"]
-        direction LR
-        PM["Quản lý Dự án (PM / PO)"]
-        DEV["Kỹ sư Phát triển (Dev / DevOps)"]
-        QA["Kỹ sư Kiểm thử (QA / Tester)"]
-    end
+    USER["Người dùng (HTTPS)"] --> INGRESS["NGINX Ingress + HTTPS Let's Encrypt"]
+    LOCUST["loadgenerator (Python Locust)"] -->|HTTP Load| FE
+    INGRESS --> FE["frontend (Go · HTTP :8080)"]
 
-    subgraph APP_FEATURES["Phân hệ Nghiệp vụ Plane v1.5.0"]
-        direction LR
-        FEAT_WEB["Kanban Boards, Issues, Cycles, Modules"]
-        FEAT_DOCS["Pages & Public Spaces (/spaces)"]
-        FEAT_ADMIN["Instance Setup & God Mode (/god-mode)"]
-        FEAT_RT["Cộng tác thời gian thực (WebSocket)"]
-    end
+    FE -->|gRPC :3550| CAT["productcatalogservice (Go)"]
+    FE -->|gRPC :7000| CUR["currencyservice (Node.js)"]
+    FE -->|gRPC :7070| CART["cartservice (C# .NET)"]
+    FE -->|gRPC :8080| REC["recommendationservice (Python)"]
+    FE -->|gRPC :50051| SHIP["shippingservice (Go)"]
+    FE -->|gRPC :9555| AD["adservice (Java)"]
+    FE -->|gRPC :5050| CHK["checkoutservice (Go · Orchestrator)"]
 
-    subgraph MICROSERVICES["Tầng Thực thi Microservices (Amazon EKS Pods)"]
-        direction TB
-        SVC_WEB["plane-frontend (Next.js / React Router)"]
-        SVC_ADMIN["plane-admin (Admin Portal /god-mode)"]
-        SVC_SPACE["plane-space (Public Spaces /spaces)"]
-        SVC_LIVE["plane-live (Node.js WebSocket /live)"]
-        SVC_API["plane-api (Django ASGI Core /api, /auth)"]
-        SVC_WORKER["plane-worker (Celery Async Worker)"]
-        SVC_BEAT["plane-beat (Celery Cron Scheduler)"]
-        SVC_MIGRATOR["plane-migrator (K8s Job DB Migration)"]
-        SVC_REDIS[("plane-redis (Cache & WebSocket Pub/Sub)")]
-        SVC_RMQ[("plane-rabbitmq (AMQP Broker + EBS PVC 2Gi)")]
-    end
+    REC -->|gRPC :3550| CAT
+    CART -->|TCP :6379| REDIS[("redis-cart + EBS 2Gi gp3")]
 
-    subgraph DATA_STORAGE["Tầng Lưu trữ Bền vững (AWS Managed Services)"]
-        direction LR
-        DB[("Amazon RDS PostgreSQL 16 (Private Subnet)")]
-        STORAGE["Amazon S3 Bucket (Attachments, Avatars)"]
-    end
-
-    USERS -->|HTTPS| SVC_WEB & SVC_ADMIN & SVC_SPACE
-    SVC_WEB & SVC_ADMIN & SVC_SPACE --> APP_FEATURES
-    FEAT_WEB & FEAT_ADMIN & FEAT_DOCS -->|REST API| SVC_API
-    FEAT_RT <-->|WebSocket| SVC_LIVE
-
-    SVC_LIVE <-->|Pub/Sub| SVC_REDIS
-    SVC_API <-->|Cache & Session| SVC_REDIS
-    SVC_API -->|Enqueue Task| SVC_RMQ
-    SVC_BEAT -.->|Schedule Cron| SVC_RMQ
-    SVC_RMQ -->|Consume Task| SVC_WORKER
-
-    SVC_MIGRATOR -->|Schema Migrate| DB
-    SVC_API -->|Query/Write| DB
-    SVC_WORKER -->|Update Async Job| DB
-    SVC_API & SVC_WORKER -->|Pre-signed URL & Upload| STORAGE
+    CHK -->|gRPC :3550| CAT
+    CHK -->|gRPC :7000| CUR
+    CHK -->|gRPC :7070| CART
+    CHK -->|gRPC :50051| SHIP
+    CHK -->|gRPC :50051| PAY["paymentservice (Node.js)"]
+    CHK -->|gRPC :5000->8080| EMAIL["emailservice (Python)"]
 ```
 
-### 2.2. Sơ đồ kiến trúc tổng thể hạ tầng AWS Cloud-Native & GitOps
-
-*(Cập nhật phản ánh chính xác cụm EKS `v1.35`, AWS NLB + NGINX Ingress, `cert-manager`, `External Secrets Operator`, `8` ECR repositories, `EBS CSI Driver` và `Rancher Server`)*
+### 2.2. Sơ đồ kiến trúc hạ tầng AWS Cloud-Native & GitOps
 
 ```mermaid
 flowchart TB
@@ -88,7 +56,7 @@ flowchart TB
         DEV["Kỹ sư DevOps"]
         REPO["GitHub Repo (k8s/, IAC/)"]
         GHA["GitHub Actions CI (5 Stages: Terraform, Trivy, Kustomize, Kubeconform, ECR Sync)"]
-        ARGO["ArgoCD Controller (Sync-Wave -2 -> 4, Self-Heal)"]
+        ARGO["ArgoCD Controller (Sync-Wave 0 -> 4, Self-Heal)"]
         DEV -->|git push| REPO
         REPO --> GHA
         REPO -.->|Auto-Sync main| ARGO
@@ -102,34 +70,23 @@ flowchart TB
             RANCHER["Rancher Server EC2 t3.medium (Web UI :443)"]
         end
 
-        ECR["Amazon ECR (8 Private Repos: IMMUTABLE, scan_on_push)"]
+        ECR["Amazon ECR (12 Private Repos: IMMUTABLE, scan_on_push)"]
 
         subgraph PRIV["Private Subnets (10.0.11.0/24 & 10.0.12.0/24)"]
             subgraph EKS["Amazon EKS v1.35 (4 x t3.medium, IMDSv2 HopLimit=2)"]
                 INGRESS["NGINX Ingress Controller + cert-manager (Let's Encrypt)"]
-                ESO["External Secrets Operator (v1)"]
                 EBS_CSI["AWS EBS CSI Driver (StorageClass ebs-gp3)"]
-                PLANE_PODS["Namespace plane: 8 Microservices + Redis + RabbitMQ + HPA/PDB/NetPol"]
+                BOUTIQUE_PODS["Namespace boutique: 11 Microservices + redis-cart + HPA/PDB/13 NetPol"]
             end
-            RDS[("Amazon RDS PostgreSQL 16 (Private DB Subnet Group, Port 5432)")]
-        end
-
-        subgraph MANAGED["AWS Managed Storage & Secrets"]
-            S3["Amazon S3 (plane-dev-plane-assets-302913438297)"]
-            SECRETS["AWS Secrets Manager (plane-dev/plane-runtime)"]
         end
     end
 
     USER["Người dùng Internet"] -->|HTTPS sslip.io| NLB
     NLB --> INGRESS
-    INGRESS -->|Path Routing| PLANE_PODS
-    ARGO -->|Deploy Kustomize| PLANE_PODS
-    ECR -.->|Pull Images| PLANE_PODS
-    SECRETS -.->|LabRole qua IMDSv2| ESO
-    ESO -->|Sync Secret| PLANE_PODS
-    EBS_CSI -->|Cấp PVC 2Gi gp3| PLANE_PODS
-    PLANE_PODS -->|SQL 5432| RDS
-    PLANE_PODS -->|S3 API qua LabRole| S3
+    INGRESS -->|Path /| BOUTIQUE_PODS
+    ARGO -->|Deploy Kustomize| BOUTIQUE_PODS
+    ECR -.->|Pull Images| BOUTIQUE_PODS
+    EBS_CSI -->|Cấp PVC 2Gi gp3 cho redis-cart| BOUTIQUE_PODS
     RANCHER -.->|Cattle Agent| EKS
 ```
 
@@ -137,10 +94,10 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    PODS["Plane Pods & EKS Nodes"] -->|Metrics :9100/:8080/:10254| PROM["Prometheus Server"]
+    PODS["Boutique Pods & EKS Nodes"] -->|Metrics :9100/:8080/:10254| PROM["Prometheus Server"]
     PODS -->|Container stdout/stderr| PROMTAIL["Promtail DaemonSet (4 Nodes)"]
     PROMTAIL --> LOKI["Loki Log Store"]
-    PROM & LOKI --> GRAFANA["Grafana 13.3.2 (Dashboard plane-eks-overview)"]
+    PROM & LOKI --> GRAFANA["Grafana Dashboard (boutique-eks-overview)"]
     PROM -->|Đánh giá 4 PrometheusRules| AM["Alertmanager"]
     AM -->|AlertmanagerConfig Webhook| AIOPS["AIOps Guardian (Python 3.12 + RBAC)"]
     AIOPS -->|Đọc Pods/Events/HPA| K8S_API["Kubernetes API Server"]
@@ -151,73 +108,38 @@ flowchart LR
 
 ### 2.4. Bảng tổng hợp thành phần & thông số cấu hình
 
-| Lớp | Công cụ / Dịch vụ | Thông số cấu hình thực tế | File tham chiếu |
+| Lớp | Công cụ / Dịch vụ | Thông số cấu hình | File tham chiếu |
 | :--- | :--- | :--- | :--- |
-| **Infrastructure as Code (IaC)** | Terraform `v1.16.4` | 8 Terraform modules (`network`, `security`, `edge`, `eks`, `rds`, `s3-plane`, `ecr`, `secrets`); node group `4` `t3.medium` (`min=2`, `max=5`), IMDSv2 `HopLimit=2`. | [main.tf](IAC/infra/envs/dev/main.tf) |
-| **GitOps & K8s** | Kustomize, ArgoCD, `kubectl v1.36.1` | Kustomize `base` + `overlays/aws-eks`; ArgoCD Sync-Wave `-2` → `4`, `ServerSideApply=true`, `ignoreDifferences` trên `/spec/replicas`. | [application.yaml](k8s/99-argocd/application.yaml) |
-| **Routing & TLS** | `ingress-nginx`, `cert-manager v1.21.3` | 1 AWS NLB cho Plane & AIOps; domain `sslip.io` với `ClusterIssuer/letsencrypt-prod` (HTTP-01), bật `ssl-redirect: "true"`. | [ingress-tls-patch.yaml](k8s/overlays/aws-eks/ingress-tls-patch.yaml) |
-| **Persistence & Secrets** | `aws-ebs-csi-driver`, ESO `v2.15.0` | `StorageClass/ebs-gp3` mặc định, PVC `2Gi` cho RabbitMQ (`Recreate`); ESO v1 sync 11 keys từ `plane-dev/plane-runtime` vào `plane-secret`. | [external-secret.yaml](k8s/overlays/aws-eks/external-secret.yaml) |
-| **Resilience** | HPA v2, PDB, NetworkPolicy | `plane-api` (`2–5` @ 75% CPU), `plane-frontend` (`2–5` @ 70% CPU), `plane-live` (`2–4` @ 75% CPU); `PDB minAvailable=1`; khóa ingress Redis/RabbitMQ. | [hpa.yaml](k8s/base/05-resilience/hpa.yaml), [network-policy.yaml](k8s/base/05-resilience/network-policy.yaml) |
-| **Observability** | `kube-prometheus-stack`, `loki-stack` | Prometheus (`retention: 24h`, `15s`), Grafana (`13.3.2`, LoadBalancer), Loki (`48h`, `isDefault: false`), Promtail DaemonSet, 7-panel Dashboard, 4 Alert rules. | [monitoring-values.yaml](k8s/addons/monitoring-values.yaml), [loki-values.yaml](k8s/addons/loki-values.yaml) |
-| **AIOps** | `aiops-guardian` (Python 3.12) | ClusterRole read-only; Gemini `gemini-3.5-flash-lite` (fallback `gemini-flash-lite-latest`, `gemini-2.5-flash-lite` + rule engine); Telegram Bot `@dacn_helper_bot`; `aiops-secrets` tạo ngoài Git. | [aiops-guardian.yaml](k8s/addons/aiops-guardian.yaml) |
-| **CI/CD (IaC & GitOps CI)** | GitHub Actions | Không build image từ `apps/`; kiểm chuẩn `IAC/` (`terraform fmt/validate`), quét cấu hình `Trivy` (`skip-dirs: apps`), dựng & kiểm chuẩn `k8s/` (`Kustomize + Kubeconform + YAML addons`), và chỉ sync/quét CVE 8 image `makeplane/*` sang ECR + bump tag `[skip ci]` khi bật `sync_ecr=true`. | [ci-cd.yml](.github/workflows/ci-cd.yml) |
+| **Infrastructure as Code (IaC)** | Terraform `v1.16.4` | 5 modules active (`network`, `security`, `edge`, `eks`, `ecr`); Node Group `4` `t3.medium` (`min=2`, `max=5`), IMDSv2 `HopLimit=2`, 12 ECR repos (`boutique-dev/*`). | [main.tf](IAC/infra/envs/dev/main.tf) |
+| **GitOps & K8s** | Kustomize, ArgoCD | Kustomize `base` + `overlays/aws-eks`; ArgoCD Sync-Wave `0` → `4`, `ServerSideApply=true`, `ignoreDifferences` trên `/spec/replicas`. | [application.yaml](k8s/99-argocd/application.yaml) |
+| **Routing & TLS** | `ingress-nginx`, `cert-manager` | 1 AWS NLB cho `shop.<IP>.sslip.io` & `aiops.<IP>.sslip.io` với `ClusterIssuer/letsencrypt-prod` (HTTP-01), bật `ssl-redirect: "true"`. | [ingress-tls-patch.yaml](k8s/overlays/aws-eks/ingress-tls-patch.yaml) |
+| **Persistence** | `aws-ebs-csi-driver` | `StorageClass/ebs-gp3` mặc định, PVC `2Gi` cho `redis-cart` (`Recreate` strategy). | [redis-pvc.yaml](k8s/overlays/aws-eks/redis-pvc.yaml) |
+| **Resilience & Zero-Trust** | HPA v2, PDB, NetworkPolicy | HPA cho `frontend` (`2–5`), `checkoutservice` (`2–5`), `productcatalogservice` (`2–5`), `cartservice` (`2–4`), `recommendationservice` (`1–4`); `PDB minAvailable=1`; 13 `NetworkPolicy` (`deny-all` + allowlist gRPC từng service). | [hpa.yaml](k8s/base/04-resilience/hpa.yaml), [network-policies.yaml](k8s/base/04-resilience/network-policies.yaml) |
+| **Observability** | `kube-prometheus-stack`, `loki-stack` | Prometheus (`retention: 24h`, `15s`), Grafana LoadBalancer, Loki (`isDefault: false`), Promtail DaemonSet, 7-panel Dashboard, 4 Alert rules. | [monitoring-values.yaml](k8s/addons/monitoring-values.yaml), [boutique-grafana-dashboard.yaml](k8s/addons/boutique-grafana-dashboard.yaml) |
+| **AIOps** | `aiops-guardian` (Python 3.12) | ClusterRole read-only; Gemini `gemini-3.5-flash-lite` (fallback + rule engine); Telegram Bot `@dacn_helper_bot`; `aiops-secrets` tạo ngoài Git. | [aiops-guardian.yaml](k8s/addons/aiops-guardian.yaml) |
+| **CI/CD (IaC & GitOps CI)** | GitHub Actions | Kiểm chuẩn `IAC/` (`terraform fmt/validate`), quét cấu hình `Trivy`, dựng & kiểm chuẩn `k8s/` (`Kustomize + Kubeconform + YAML addons`), và sync/quét CVE 12 image sang ECR + bump tag `[skip ci]` khi bật `sync_ecr=true`. | [ci-cd.yml](.github/workflows/ci-cd.yml) |
 
 ---
 
-## 3. Quy trình thực hiện & Kết quả
+## 3. Quy trình triển khai & Kiểm chuẩn
 
-Quá trình triển khai được tôi thực hiện tuần tự từng phần từ hạ tầng mạng AWS, cụm Kubernetes, cơ sở dữ liệu, phần mềm Plane cho tới giám sát và cảnh báo AIOps, rồi chuẩn hóa lại thành mã nguồn IaC/GitOps để dễ dàng tái lập.
+### 3.1. Quy trình triển khai chuẩn từ A–Z
 
-### 3.1. Các bước tự tay thực hiện từng phần
+1. **Phần 1 — Khởi tạo hạ tầng AWS qua Terraform ([IAC/](IAC)):**
+   - Tạo VPC Multi-AZ (`us-east-1a`, `us-east-1b`) với Public/Private Subnets và Edge EC2 NAT/Bastion.
+   - Tạo cụm **Amazon EKS `boutique-dev-eks`** (`v1.35`) cùng `4` node `t3.medium` đặt trong Private Subnets, bật `HopLimit = 2` để Pod dùng quyền `LabRole`.
+   - Tạo **12 kho Amazon ECR riêng tư** (`boutique-dev/*`, bật `IMMUTABLE` + `scan_on_push`) và **Rancher EC2 Server**.
+2. **Phần 2 — Đồng bộ 12 Docker Images lên Amazon ECR:**
+   - Kéo **11 image chính thức `v0.10.7`** từ `us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo` cùng `redis:alpine`, gắn thẻ và đẩy toàn bộ sang Amazon ECR.
+3. **Phần 3 — Cài đặt thành phần nền EKS, HTTPS & ArgoCD:**
+   - Cài **AWS EBS CSI Driver** (tạo ổ cứng `ebs-gp3` cho `redis-cart`), **Metrics Server**, **NGINX Ingress Controller (AWS NLB)**, **cert-manager** (`letsencrypt-prod`) và **ArgoCD**.
+   - Cập nhật IP công khai mới của NLB vào tên miền `shop.<IP>.sslip.io` và `aiops.<IP>.sslip.io`, đẩy lên nhánh `main` để ArgoCD triển khai tự động toàn bộ namespace `boutique` theo thứ tự **Sync-Wave `0 → 4`**.
+4. **Phần 4 — Cài đặt PLG Observability, AIOps Guardian & Kiểm thử chịu tải:**
+   - Cài **Prometheus, Grafana, Loki, Promtail**, nạp Dashboard `boutique-eks-overview`, 4 rule cảnh báo [boutique-alerts.yaml](k8s/addons/boutique-alerts.yaml) và dịch vụ **AIOps Guardian** kết nối Gemini + Telegram.
+   - Kết hợp `loadgenerator` sẵn có hoặc `k6` ([load-test-k6.js](scripts/load-test-k6.js)) và Chaos test ([run-resilience-tests.ps1](scripts/run-resilience-tests.ps1)) để kiểm chứng `HPA` tự co giãn và tự phục hồi khi Pod bị xóa.
 
-1. **Phần 1 — Chuẩn bị tài khoản AWS và mạng riêng (VPC):**
-   - Kết nối AWS CLI bằng phiên làm việc tạm thời của AWS Learner Lab và xác nhận đúng tài khoản (`302913438297`, region `us-east-1`).
-   - Tự tạo mạng VPC (`10.0.0.0/16`) trải trên 2 vùng sẵn sàng (`us-east-1a`, `us-east-1b`) gồm **2 Public Subnets** (đặt bộ cân bằng tải hướng ra Internet và NAT Gateway) và **2 Private Subnets** (chứa các máy chủ EKS Worker Node và cơ sở dữ liệu để cách ly khỏi Internet).
-   - Gắn nhãn (`tag`) phân loại Public/Private Subnet để AWS biết nơi đặt Load Balancer khi Kubernetes yêu cầu cấp phát địa chỉ công khai.
+### 3.2. Kết quả kiểm chuẩn mã nguồn hiện tại
 
-2. **Phần 2 — Tạo cụm Kubernetes (Amazon EKS `1.35`) và dàn máy chủ Worker Nodes:**
-   - Tạo cụm **EKS `plane-dev-eks`** phiên bản Kubernetes `1.35` dùng vai trò quyền **`LabRole`**, cho phép quản trị từ xa và gắn vào cả 4 subnets đã tạo.
-   - Khởi tạo nhóm máy chủ **4 nodes `t3.medium`** chạy Amazon Linux 2023 nằm hoàn toàn trong Private Subnets để đảm bảo đủ tài nguyên chạy đồng thời Plane, hệ thống giám sát và các thành phần bổ trợ.
-   - Tăng giới hạn chuyển tiếp Metadata (`HopLimit = 2`) trên các Worker Nodes để những Pod chạy bên trong có thể mượn quyền `LabRole` giao tiếp với dịch vụ AWS (như đọc Secret hay tạo ổ đĩa).
-   - Kết nối công cụ `kubectl` từ máy cá nhân vào cụm và kiểm tra cả 4 nodes đều ở trạng thái `Ready`.
-
-3. **Phần 3 — Tạo dịch vụ lưu trữ, Secrets và đưa 8 Docker Images lên AWS ECR:**
-   - Khởi tạo cơ sở dữ liệu **RDS PostgreSQL 16** đặt trong mạng nội bộ (chỉ mở cổng `5432` cho cụm EKS truy cập), một **Amazon S3 bucket** chặn truy cập công khai để lưu tệp đính kèm, và cấu hình **AWS Secrets Manager** (`plane-dev/plane-runtime`) chứa chuỗi kết nối DB, RabbitMQ và khóa bảo mật.
-   - Tạo thêm một máy chủ EC2 riêng cài **Rancher Server** để quản lý tập trung cụm EKS qua giao diện web.
-   - Tạo **8 kho lưu trữ ECR riêng tư**, kéo 5 image gốc `v1.5.0` từ project Plane gốc (`makeplane/*`), rồi gắn thẻ và đẩy lên đủ 8 image trên ECR (trong đó 4 dịch vụ backend gồm API, Worker, Beat và Migrator dùng chung mã nguồn `plane-backend` với câu lệnh khởi chạy riêng).
-
-4. **Phần 4 — Cài đặt thành phần nền, chứng chỉ HTTPS và triển khai Plane bằng ArgoCD:**
-   - Cài đặt các thành phần thiết yếu cho cụm: **AWS EBS CSI Driver** (tạo ổ cứng lưu dữ liệu cho RabbitMQ), **Metrics Server**, **NGINX Ingress Controller** (tạo AWS Load Balancer lấy IP công khai), **cert-manager** (tự động cấp chứng chỉ HTTPS Let's Encrypt qua tên miền `sslip.io`) và **External Secrets Operator** (đồng bộ mật khẩu từ AWS vào Kubernetes).
-   - Cập nhật địa chỉ IP công khai mới nhận được vào các file cấu hình Ingress trong repo và đẩy lên nhánh `main` của GitHub.
-   - Cài đặt **ArgoCD** và đăng ký `Application` trỏ về thư mục cấu hình trên GitHub ([application.yaml](k8s/99-argocd/application.yaml)) để ArgoCD tự kéo toàn bộ 8 microservices của Plane lên cụm theo đúng thứ tự phụ thuộc (tạo Config/Secret và RabbitMQ trước, chạy Migration DB xong mới mở API và giao diện).
-
-5. **Phần 5 — Cài đặt giám sát PLG, cảnh báo AI (AIOps) và kết nối Rancher:**
-   - Cài đặt bộ giám sát **Prometheus + Grafana** ([monitoring-values.yaml](k8s/addons/monitoring-values.yaml)) và bộ thu thập nhật ký **Loki** ([loki-values.yaml](k8s/addons/loki-values.yaml)), sau đó nạp sẵn bảng theo dõi trực quan (Dashboard) và bộ quy tắc cảnh báo ([plane-alerts.yaml](k8s/addons/plane-alerts.yaml)).
-   - Nạp trực tiếp API Key của **Gemini** và Token **Telegram Bot** từ máy cá nhân lên cụm (không đưa khóa bí mật lên Git), rồi triển khai dịch vụ **AIOps Guardian** để nhận cảnh báo từ Prometheus, nhờ AI phân tích nguyên nhân bằng tiếng Việt và gửi về Telegram.
-   - Truy cập giao diện **Rancher Server** để kết nối quản lý cụm `plane-dev-eks`.
-   - Cuối cùng, tổng hợp toàn bộ cấu hình hạ tầng thành bộ mã Terraform ([IAC/](IAC)) để chuẩn hóa và dễ dàng tái lập hoặc dọn dẹp môi trường nhanh chóng.
-
-### 3.2. Các lỗi thực tế gặp phải & Cách khắc phục khi tự triển khai
-
-| Tình huống lỗi gặp phải | Nguyên nhân | Cách khắc phục |
-| :--- | :--- | :--- |
-| **Load Balancer không tạo được đủ 2 vùng mạng** | Khi gắn nhãn cho Public Subnet trên AWS Console bị dư dấu cách ở cuối tên nhãn (`"kubernetes.io/role/elb "`). | Xóa nhãn bị sai và nhập lại chính xác để NLB hoạt động trên cả 2 vùng `us-east-1a` và `us-east-1b`. |
-| **Pod quản lý ổ cứng (`ebs-csi-controller`) bị lỗi quyền** | Gắn nhầm cấu hình IRSA yêu cầu OIDC, trong khi tài khoản AWS Learner Lab không cho tạo OIDC Provider. | Cài lại add-on không dùng IRSA để Pod dùng trực tiếp quyền của Node (`LabRole`) thông qua `HopLimit = 2`. |
-| **Job nâng cấp DB (`plane-migrator`) hết RAM và bị kẹt khi xóa** | RAM giới hạn `512Mi` không đủ lúc tạo bảng dữ liệu; khi xóa thủ công lại bị kẹt móc chờ (`finalizer`) của ArgoCD. | Tăng RAM lên `1024Mi`, dọn bảng dữ liệu bị tạo dở trên RDS và gỡ `finalizer` để ArgoCD chạy lại Job thành công. |
-| **Grafana khởi động lỗi vì xung đột nguồn dữ liệu mặc định** | Cả Prometheus và Loki đều tự nhận làm nguồn dữ liệu mặc định (`isDefault: true`). | Chỉnh `isDefault: false` cho Loki trong [loki-values.yaml](k8s/addons/loki-values.yaml), nâng cấp lại Helm chart và đặt lại mật khẩu Grafana. |
-| **Lỗi bảng mã UTF-8 trong file cấu hình Kustomize** | Chỉnh sửa file trên Windows làm sai lệch bảng mã ở phần chú thích tiếng Việt trong YAML, khiến ArgoCD đọc lỗi. | Chuyển đổi và lưu lại [ingress-tls-patch.yaml](k8s/overlays/aws-eks/ingress-tls-patch.yaml) theo đúng chuẩn `UTF-8` không BOM. |
-
-### 3.3. Kết quả đạt được
-
-- **Hệ thống Plane hoạt động hoàn chỉnh với HTTPS:**
-  - ArgoCD đồng bộ thành công ở trạng thái **`Synced | Healthy`**: `12/12` Pods trong namespace `plane` chạy ổn định, Job cập nhật cơ sở dữ liệu hoàn tất, ổ đĩa RabbitMQ (`2Gi`) gắn thành công.
-  - Chứng chỉ HTTPS Let's Encrypt hợp lệ (`READY = True`); mọi truy cập HTTP tự động chuyển hướng sang HTTPS; các đường dẫn chính (`/`, `/god-mode/`, `/spaces/`, `/api/instances/`, `/live/health`) đều phản hồi **`HTTP 200`**.
-  - Tính năng tải tệp lên **Amazon S3** qua `LabRole` hoạt động thông suốt (kiểm tra thực tế bằng cách tải lên ảnh `.jpg` `157,599 bytes` trong workspace `uit`, project `lamdah`).
-- **Giám sát PLG, Rancher & Cảnh báo AIOps End-to-End:**
-  - `15/15` Pods trong namespace `monitoring` hoạt động ổn định; Grafana hiển thị đầy đủ thông số CPU/RAM từ Prometheus và log hệ thống từ Loki; Rancher kết nối quản lý cụm ở trạng thái `active`.
-  - Gửi thử cảnh báo giả lập tới `AIOps Guardian` trả về `{"status":"analyzed"}`, **Gemini AI (`gemini-3.5-flash-lite`)** phân tích nguyên nhân bằng tiếng Việt và gửi thông báo thành công về Telegram Bot.
-- **Tự động co giãn & Tự phục hồi (HPA & Chaos Self-Healing):**
-  - **Tự động co giãn (`HPA`):** Khi mô phỏng `80` người dùng truy cập đồng thời ([load-test-k6.js](scripts/load-test-k6.js)), `HPA` tự động tăng số Pod `plane-api` từ **`2 → 4 → 5` Pods** để chia tải.
-  - **Tự phục hồi (`Zero-downtime`):** Khi xóa đột ngột Pod `plane-api` đang phục vụ, Kubernetes tự khởi tạo Pod thay thế và toàn bộ **`17/17` truy vấn liên tục đều trả về `HTTP 200`** (không gián đoạn dịch vụ).
-- **Dọn dẹp sạch tài nguyên AWS sau kiểm thử:**
-  - Gỡ sạch toàn bộ tài nguyên trên Kubernetes (ArgoCD App, PVC, Helm releases, Load Balancer) rồi chạy `terraform destroy` để hủy hoàn toàn **`84` tài nguyên AWS** (EKS, RDS, EC2, Load Balancer, ổ đĩa, EIP, VPC, ECR, Secrets Manager), không để phát sinh chi phí dư thừa.
+- **Terraform IAC:** `terraform fmt -check` và `terraform validate` trên `IAC/infra/envs/dev` đạt **hợp lệ (Valid)** với cấu trúc mới (đã loại bỏ RDS/S3/Secrets thừa).
+- **Kubernetes Manifests:** `kubectl kustomize k8s/base` và `kubectl kustomize k8s/overlays/aws-eks` biên dịch thành công đủ `12` ECR images, `redis-cart-pvc` và Ingress `sslip.io`.
+- **Triển khai thực tế trên AWS EKS:** *(Đang chờ chạy lại `terraform apply` trên phiên AWS Learner Lab mới để thu thập ảnh chụp thực tế của `Online Boutique v0.10.7`, `HPA` và `AIOps`)*.

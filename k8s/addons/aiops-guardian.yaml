@@ -54,7 +54,7 @@ data:
     K8S_HOST = "https://kubernetes.default.svc"
     TOKEN_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/token"
     CA_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
-    TARGET_NS = os.environ.get("TARGET_NAMESPACE", "plane")
+    TARGET_NS = os.environ.get("TARGET_NAMESPACE", "boutique")
 
     INCIDENTS = []
 
@@ -152,11 +152,11 @@ data:
         if "OOMKilled" in joined:
             hints.append("Phat hien OOMKilled: Tang spec.containers[].resources.limits.memory va kiem tra memory leak.")
         if "CrashLoopBackOff" in joined or "Restart" in joined:
-            hints.append("Pod khoi dong lai: Kiem tra `kubectl logs <pod> -n plane --previous` va ket noi RDS/Redis/RabbitMQ.")
+            hints.append("Pod khoi dong lai: Kiem tra `kubectl logs <pod> -n boutique --previous` va ket noi gRPC/Redis.")
         if "CPU" in joined or "HPAMaxedOut" in joined:
-            hints.append("Tai CPU cao / HPA cham tran: Kiem tra `kubectl top pods -n plane`, tang `maxReplicas` hoac scale NodeGroup.")
+            hints.append("Tai CPU cao / HPA cham tran: Kiem tra `kubectl top pods -n boutique`, tang `maxReplicas` hoac scale NodeGroup.")
         if not hints:
-            hints.append("Kiem tra su kien chi tiet bang `kubectl get events -n plane --sort-by=.lastTimestamp`.")
+            hints.append("Kiem tra su kien chi tiet bang `kubectl get events -n boutique --sort-by=.lastTimestamp`.")
         return "[AIOps Analyzer] " + " | ".join(hints)
 
     def push_external_alert(title, body):
@@ -197,7 +197,7 @@ data:
             if self.path.startswith("/metrics"):
                 snap = inspect_cluster()
                 metrics = (
-                    f"# HELP aiops_unhealthy_pods Unhealthy pods in plane namespace\n"
+                    f"# HELP aiops_unhealthy_pods Unhealthy pods in boutique namespace\n"
                     f"# TYPE aiops_unhealthy_pods gauge\n"
                     f"aiops_unhealthy_pods {len(snap['anomalies'])}\n"
                     f"# HELP aiops_incidents_total Total Alertmanager incidents analyzed\n"
@@ -222,7 +222,7 @@ data:
                 for i in INCIDENTS[-8:][::-1]
             ) or "<p style='color:#94a3b8'>Chua ghi nhan su co Alertmanager nao. He thong dang van hanh khoe manh!</p>"
             html = f"""<!doctype html><html><head><meta charset='utf-8'><meta http-equiv='refresh' content='15'>
-            <title>Plane AIOps Guardian</title>
+            <title>Online Boutique AIOps Guardian</title>
             <style>body{{font-family:system-ui,sans-serif;background:#020617;color:#e2e8f0;padding:24px;max-width:1100px;margin:auto}}
             table{{width:100%;border-collapse:collapse;margin-top:12px}}th,td{{border:1px solid #1e293b;padding:8px;text-align:left;font-size:13px}}
             th{{background:#0f172a;color:#38bdf8}}.card{{background:#0b1120;border:1px solid #1e293b;border-radius:8px;padding:16px;margin-bottom:16px}}</style></head>

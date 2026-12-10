@@ -2,7 +2,7 @@
 apiVersion: monitoring.coreos.com/v1alpha1
 kind: AlertmanagerConfig
 metadata:
-  name: plane-aiops-routing
+  name: boutique-aiops-routing
   namespace: monitoring
   labels:
     release: monitoring
@@ -15,7 +15,7 @@ spec:
     receiver: 'aiops-webhook'
     matchers:
       - name: service
-        value: plane
+        value: boutique
   receivers:
     - name: 'aiops-webhook'
       webhookConfigs:

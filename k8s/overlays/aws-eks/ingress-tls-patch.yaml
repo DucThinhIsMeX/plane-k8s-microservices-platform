@@ -2,117 +2,33 @@
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: plane-ingress
-  namespace: plane
+  name: boutique-ingress
+  namespace: boutique
   annotations:
     cert-manager.io/cluster-issuer: "letsencrypt-prod"
     nginx.ingress.kubernetes.io/ssl-redirect: "true"
 spec:
   tls:
     - hosts:
-        - plane.100.62.248.238.sslip.io
-      secretName: plane-tls-cert
+        - shop.100.62.248.238.sslip.io
+      secretName: boutique-tls-cert
   rules:
-    - host: plane.100.62.248.238.sslip.io
+    - host: shop.100.62.248.238.sslip.io
       http:
         paths:
-          - path: /live
-            pathType: Prefix
-            backend:
-              service:
-                name: plane-live
-                port:
-                  number: 3000
-          - path: /api
-            pathType: Prefix
-            backend:
-              service:
-                name: plane-api
-                port:
-                  number: 8000
-          - path: /auth
-            pathType: Prefix
-            backend:
-              service:
-                name: plane-api
-                port:
-                  number: 8000
-          - path: /static
-            pathType: Prefix
-            backend:
-              service:
-                name: plane-api
-                port:
-                  number: 8000
-          - path: /god-mode
-            pathType: Prefix
-            backend:
-              service:
-                name: plane-admin
-                port:
-                  number: 3000
-          - path: /spaces
-            pathType: Prefix
-            backend:
-              service:
-                name: plane-space
-                port:
-                  number: 3000
           - path: /
             pathType: Prefix
             backend:
               service:
-                name: plane-frontend
+                name: frontend
                 port:
-                  number: 3000
+                  number: 80
     - http:
         paths:
-          - path: /live
-            pathType: Prefix
-            backend:
-              service:
-                name: plane-live
-                port:
-                  number: 3000
-          - path: /api
-            pathType: Prefix
-            backend:
-              service:
-                name: plane-api
-                port:
-                  number: 8000
-          - path: /auth
-            pathType: Prefix
-            backend:
-              service:
-                name: plane-api
-                port:
-                  number: 8000
-          - path: /static
-            pathType: Prefix
-            backend:
-              service:
-                name: plane-api
-                port:
-                  number: 8000
-          - path: /god-mode
-            pathType: Prefix
-            backend:
-              service:
-                name: plane-admin
-                port:
-                  number: 3000
-          - path: /spaces
-            pathType: Prefix
-            backend:
-              service:
-                name: plane-space
-                port:
-                  number: 3000
           - path: /
             pathType: Prefix
             backend:
               service:
-                name: plane-frontend
+                name: frontend
                 port:
-                  number: 3000
+                  number: 80

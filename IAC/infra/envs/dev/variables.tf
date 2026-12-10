@@ -1,7 +1,7 @@
 variable "project" {
-  description = "Tên dự án đồ án chuyên ngành"
+  description = "Tên dự án đồ án chuyên ngành (Online Boutique Microservices)"
   type        = string
-  default     = "plane"
+  default     = "boutique"
 }
 
 variable "environment" {
@@ -109,26 +109,7 @@ variable "ingress_argocd_node_port" {
   default     = 30085
 }
 
-# ---------- Registry và secret ----------
-variable "docker_hub_username" {
-  description = "Docker Hub username luu tru toan bo images"
-  type        = string
-  default     = "ducthinhahihi"
-}
-
-variable "app_secrets" {
-  description = "Tài khoản cơ sở dữ liệu và bí mật ứng dụng cần sinh mật khẩu"
-  type = map(object({
-    username    = string
-    description = string
-  }))
-  default = {
-    plane-db         = { username = "plane_admin", description = "Tai khoan quan tri PostgreSQL tren Amazon RDS" }
-    plane-secret-key = { username = "plane", description = "Secret key va session salt cho Plane API" }
-  }
-}
-
-# ---------- Ansible ----------
+# ---------- Registry & Secrets ----------
 variable "ssh_user" {
   type    = string
   default = "ubuntu"
@@ -140,40 +121,15 @@ variable "ssh_private_key_path" {
   default     = "~/.ssh/labsuser.pem"
 }
 
-# ---------- AWS Native Services: RDS PostgreSQL & Subnet Group ----------
+# ---------- AWS Multi-AZ Networking ----------
 variable "az_b" {
-  description = "AZ thứ 2 để tạo DB Subnet Group theo chuẩn RDS"
+  description = "AZ thứ 2 để triển khai EKS Multi-AZ Private/Public Subnets"
   type        = string
   default     = "us-east-1b"
 }
 
 variable "private_subnet_b_cidr" {
-  description = "Subnet B trong Private Zone cho RDS"
+  description = "Subnet B trong Private Zone"
   type        = string
   default     = "10.0.12.0/24"
-}
-
-variable "db_name" {
-  description = "Tên cơ sở dữ liệu của Plane"
-  type        = string
-  default     = "plane"
-}
-
-variable "db_username" {
-  description = "Master username của RDS PostgreSQL"
-  type        = string
-  default     = "plane_admin"
-}
-
-variable "db_password" {
-  description = "Master password của RDS PostgreSQL"
-  type        = string
-  sensitive   = true
-  default     = "PlaneSecretPass2026!"
-}
-
-variable "db_instance_class" {
-  description = "Loại máy chủ cho AWS RDS"
-  type        = string
-  default     = "db.t3.micro"
 }

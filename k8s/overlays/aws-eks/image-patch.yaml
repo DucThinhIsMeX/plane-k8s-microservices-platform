@@ -1,97 +1,145 @@
-# Chuyển toàn bộ 6 microservices sang sử dụng Docker Images lưu trữ trên Amazon ECR riêng tư
----
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: plane-migrator
-  namespace: plane
-spec:
-  template:
-    spec:
-      containers:
-        - name: migrator
-          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/plane-dev/plane-migrator:v1.5.0
+# Chuyển toàn bộ 11 Online Boutique microservices + Redis sang sử dụng Amazon ECR riêng tư
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: plane-api
-  namespace: plane
+  name: adservice
+  namespace: boutique
 spec:
   template:
     spec:
       containers:
-        - name: api
-          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/plane-dev/plane-api:v1.5.0
+        - name: server
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/boutique-dev/adservice:v0.10.7
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: plane-frontend
-  namespace: plane
+  name: cartservice
+  namespace: boutique
 spec:
   template:
     spec:
       containers:
-        - name: frontend
-          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/plane-dev/plane-frontend:v1.5.0
+        - name: server
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/boutique-dev/cartservice:v0.10.7
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: plane-admin
-  namespace: plane
+  name: checkoutservice
+  namespace: boutique
 spec:
   template:
     spec:
       containers:
-        - name: admin
-          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/plane-dev/plane-admin:v1.5.0
+        - name: server
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/boutique-dev/checkoutservice:v0.10.7
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: plane-space
-  namespace: plane
+  name: currencyservice
+  namespace: boutique
 spec:
   template:
     spec:
       containers:
-        - name: space
-          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/plane-dev/plane-space:v1.5.0
+        - name: server
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/boutique-dev/currencyservice:v0.10.7
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: plane-live
-  namespace: plane
+  name: emailservice
+  namespace: boutique
 spec:
   template:
     spec:
       containers:
-        - name: live
-          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/plane-dev/plane-live:v1.5.0
+        - name: server
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/boutique-dev/emailservice:v0.10.7
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: plane-worker
-  namespace: plane
+  name: frontend
+  namespace: boutique
 spec:
   template:
     spec:
       containers:
-        - name: worker
-          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/plane-dev/plane-worker:v1.5.0
+        - name: server
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/boutique-dev/frontend:v0.10.7
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: plane-beat
-  namespace: plane
+  name: loadgenerator
+  namespace: boutique
 spec:
   template:
     spec:
       containers:
-        - name: beat
-          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/plane-dev/plane-beat:v1.5.0
+        - name: main
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/boutique-dev/loadgenerator:v0.10.7
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: paymentservice
+  namespace: boutique
+spec:
+  template:
+    spec:
+      containers:
+        - name: server
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/boutique-dev/paymentservice:v0.10.7
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: productcatalogservice
+  namespace: boutique
+spec:
+  template:
+    spec:
+      containers:
+        - name: server
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/boutique-dev/productcatalogservice:v0.10.7
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: recommendationservice
+  namespace: boutique
+spec:
+  template:
+    spec:
+      containers:
+        - name: server
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/boutique-dev/recommendationservice:v0.10.7
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shippingservice
+  namespace: boutique
+spec:
+  template:
+    spec:
+      containers:
+        - name: server
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/boutique-dev/shippingservice:v0.10.7
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis-cart
+  namespace: boutique
+spec:
+  template:
+    spec:
+      containers:
+        - name: redis
+          image: 302913438297.dkr.ecr.us-east-1.amazonaws.com/boutique-dev/redis-cart:v0.10.7

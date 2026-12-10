@@ -10,10 +10,10 @@ metadata:
 spec:
   tls:
     - hosts:
-        - shop.100.62.248.238.sslip.io
+        - shop.34.198.4.145.sslip.io
       secretName: retail-tls-cert
   rules:
-    - host: shop.100.62.248.238.sslip.io
+    - host: shop.34.198.4.145.sslip.io
       http:
         paths:
           - path: /

@@ -20,97 +20,111 @@
 
 ## 2. Kiến trúc & Môi trường triển khai
 
-### 2.1. Sơ đồ Microservices & Mô hình Database-per-Service
+### 2.1. Sơ đồ Microservices, Database-per-Service & Zero-Trust NetworkPolicy
 
 ```mermaid
 flowchart TB
     USER["Người dùng (HTTPS)"] --> INGRESS["NGINX Ingress + HTTPS Let's Encrypt"]
-    INGRESS --> UI["UI (Java Spring Boot · :8080)"]
+    INGRESS -->|"HTTP :8080"| UI["UI (Java Spring Boot)\nHPA: 2-5 Pods · PDB min 1"]
 
-    UI -->|HTTP| ORDERS["Orders (Java Spring Boot · :8080)"]
-    UI -->|HTTP| CHECKOUT["Checkout (Node.js · :8080)"]
-    UI -->|HTTP| CARTS["Carts (Java Spring Boot · :8080)"]
-    UI -->|HTTP| CATALOG["Catalog (Go · :8080)"]
+    UI -->|"HTTP :8080"| ORDERS["Orders (Java Spring Boot)\nHPA: 1-4 Pods"]
+    UI -->|"HTTP :8080"| CHECKOUT["Checkout (Node.js)\nHPA: 1-4 Pods"]
+    UI -->|"HTTP :8080"| CARTS["Carts (Java Spring Boot)\nHPA: 1-4 Pods"]
+    UI -->|"HTTP :8080"| CATALOG["Catalog (Go)\nHPA: 2-5 Pods · PDB min 1"]
 
-    CHECKOUT -->|HTTP /orders| ORDERS
+    CHECKOUT -->|"HTTP /orders :8080"| ORDERS
 
-    ORDERS --> PG[("PostgreSQL 16 + EBS 2Gi")]
-    ORDERS -.->|Async Event| RMQ(("RabbitMQ + EBS 2Gi"))
-    CHECKOUT --> REDIS[("Redis 6")]
-    CARTS --> DDB[("DynamoDB Local")]
-    CATALOG --> MYSQL[("MySQL 8.0 + EBS 2Gi")]
+    ORDERS -->|"TCP :5432 (NetPol)"| PG[("PostgreSQL 16.1\nPVC 2Gi ebs-gp3")]
+    ORDERS -.->|"AMQP :5672 (NetPol)"| RMQ(("RabbitMQ 3\nPVC 2Gi ebs-gp3"))
+    CHECKOUT -->|"TCP :6379 (NetPol)"| REDIS[("Redis 6\nStateful Cache")]
+    CARTS -->|"HTTP :8000 (NetPol)"| DDB[("DynamoDB Local\nNoSQL")]
+    CATALOG -->|"TCP :3306 (NetPol)"| MYSQL[("MySQL 8.0\nPVC 2Gi ebs-gp3")]
 ```
 
-### 2.2. Sơ đồ kiến trúc hạ tầng AWS Cloud-Native & GitOps
+### 2.2. Sơ đồ kiến trúc tổng thể AWS Cloud-Native & GitOps (Thực tế đã triển khai)
 
 ```mermaid
 flowchart TB
-    subgraph GITOPS["1. Quy trình CI/CD DevSecOps & GitOps"]
+    subgraph GITOPS["1. Quy trình CI/CD DevSecOps & GitOps (GitHub Actions -> ArgoCD)"]
         direction TB
-        DEV["Kỹ sư DevOps"]
-        REPO["GitHub Repo (k8s/, IAC/)"]
-        GHA["GitHub Actions CI (5 Stages: Terraform, Trivy, Kustomize, Kubeconform, ECR Sync)"]
-        ARGO["ArgoCD Controller (Sync-Wave 0 -> 4, Self-Heal)"]
-        DEV -->|git push| REPO
-        REPO --> GHA
-        REPO -.->|Auto-Sync main| ARGO
+        DEV["Kỹ sư DevOps"] -->|"git push (main)"| REPO["GitHub Repo (IAC/, k8s/)"]
+        REPO --> CI1["Stage 1: Terraform\nfmt + validate"]
+        CI1 --> CI2["Stage 2: Trivy\nMisconfig Scan"]
+        CI2 --> CI3["Stage 3: Kustomize\n+ Kubeconform v1.35"]
+        CI3 -->|"sync_ecr=true"| CI4["Stage 4: Sync 10 Images\n-> ECR + Trivy CVE"]
+        CI4 --> CI5["Stage 5: GitOps Bump\nimage-patch.yaml [skip ci]"]
+        REPO -.->|"Auto-Sync main"| ARGO["ArgoCD Controller\n(Sync-Wave 0 -> 4, Self-Heal)"]
     end
 
-    subgraph AWS_VPC["2. Hạ tầng AWS Cloud (VPC 10.0.0.0/16 — us-east-1a & us-east-1b)"]
+    subgraph AWS_VPC["2. Hạ tầng Thuần AWS Managed (VPC 10.0.0.0/16 — us-east-1a & us-east-1b)"]
         direction TB
-        subgraph PUB["Public Subnets (Tag: kubernetes.io/role/elb = 1)"]
-            NLB["AWS Network Load Balancer (Ports 80, 443)"]
-            NAT["AWS Managed NAT Gateway + Elastic IP"]
+        subgraph PUB["Public Subnets (10.0.1.0/24 & 10.0.2.0/24)"]
+            NLB["AWS Network Load Balancer\nPublic IP: 34.198.4.145 (80/443)"]
+            NAT["AWS Managed NAT Gateway\nEIP: 34.234.125.145"]
         end
 
-        ECR["Amazon ECR (10 Private Repos: IMMUTABLE, scan_on_push)"]
+        ECR["Amazon ECR (10 Private Repos: retail-dev/*)\nIMMUTABLE + scan_on_push"]
+        VPCE["AWS S3 VPC Gateway Endpoint\n(Pull ECR Image Layers nội bộ)"]
 
         subgraph PRIV["Private Subnets (10.0.11.0/24 & 10.0.12.0/24)"]
-            subgraph EKS["Amazon EKS v1.35 (4 x t3.medium, IMDSv2 HopLimit=2)"]
-                INGRESS["NGINX Ingress Controller + cert-manager (Let's Encrypt)"]
-                EBS_CSI["AWS EBS CSI Driver (StorageClass ebs-gp3)"]
-                RETAIL_PODS["Namespace retail: 5 App Microservices + 5 Datastores + HPA/PDB/11 NetPol"]
+            EKS_CP["AWS Managed EKS v1.35 Control Plane\n(API Server, etcd, Scheduler 24/7)"]
+            subgraph EKS_NODES["EKS Managed Node Group (4 x t3.medium, IMDSv2 HopLimit=2)"]
+                SYS_ADDONS["Add-ons: EBS CSI (ebs-gp3), Metrics Server\ningress-nginx, cert-manager (letsencrypt-prod)"]
+                NS_ARGO["Namespace argocd\nArgoCD Server & Controllers"]
+                NS_RETAIL["Namespace retail\n12/12 Pods + 3 PVC + 5 HPA + 2 PDB + 11 NetPol"]
+                NS_MON["Namespace monitoring\nPrometheus, Alertmanager, Grafana, Loki, AIOps Guardian"]
             end
         end
     end
 
-    USER["Người dùng Internet"] -->|HTTPS sslip.io| NLB
-    NLB --> INGRESS
-    INGRESS -->|Path /| RETAIL_PODS
-    ARGO -->|Deploy Kustomize| RETAIL_PODS
-    RETAIL_PODS -.->|Outbound qua NAT GW| NAT
-    ECR -.->|Pull Images| RETAIL_PODS
-    EBS_CSI -->|Cấp 3 PVC 2Gi gp3| RETAIL_PODS
+    USER["Người dùng Internet"] -->|"HTTPS shop.34.198.4.145.sslip.io\nHTTPS aiops.34.198.4.145.sslip.io"| NLB
+    NLB --> SYS_ADDONS
+    SYS_ADDONS -->|"/ (TLS)"| NS_RETAIL
+    SYS_ADDONS -->|"/ (TLS)"| NS_MON
+    ARGO -->|"Sync Kustomize overlay"| NS_RETAIL
+    EKS_NODES -.->|"Outbound Internet"| NAT
+    EKS_NODES -.->|"Pull Images"| ECR
+    ECR -.->|"Image Layers"| VPCE
 ```
 
-### 2.3. Sơ đồ luồng PLG Observability & AIOps Incident Pipeline
+### 2.3. Sơ đồ luồng GitOps Sync-Wave (`0 → 4`) trên ArgoCD
 
 ```mermaid
 flowchart LR
-    PODS["Retail Pods (/actuator/prometheus, /metrics) & Nodes"] -->|Scrape 15s| PROM["Prometheus Server"]
-    PODS -->|Container stdout/stderr| PROMTAIL["Promtail DaemonSet (4 Nodes)"]
-    PROMTAIL --> LOKI["Loki Log Store"]
-    PROM & LOKI --> GRAFANA["Grafana Dashboard (retail-eks-overview)"]
-    PROM -->|Đánh giá 4 PrometheusRules| AM["Alertmanager"]
-    AM -->|AlertmanagerConfig Webhook| AIOPS["AIOps Guardian (Python 3.12 + RBAC)"]
-    AIOPS -->|Đọc Pods/Events/HPA| K8S_API["Kubernetes API Server"]
-    AIOPS -->|Prompt chẩn đoán SRE| GEMINI["Gemini API (gemini-3.5-flash-lite + fallback)"]
-    AIOPS -->|Push thông báo| TG["Telegram Bot (@dacn_helper_bot)"]
-    AIOPS -->|Web Dashboard & Metrics| AI_WEB["https://aiops.<NLB_IP>.sslip.io"]
+    W0["Wave 0: Nền tảng & Bảo mật\nNamespace retail, 11 NetworkPolicy\n3 PVC (ebs-gp3 2Gi)"] --> W1["Wave 1: Tầng Dữ liệu\nMySQL, DynamoDB, PostgreSQL\nRabbitMQ, Redis"]
+    W1 --> W2["Wave 2: Core Microservices\ncatalog (Go), carts (Java)\norders (Java)"]
+    W2 --> W3["Wave 3: Giao dịch & UI\ncheckout (Node.js)\nui (Java Spring Boot)"]
+    W3 --> W4["Wave 4: Cổng vào & Chịu tải\nIngress + TLS Cert, 5 HPA\n2 PDB (ui, catalog)"]
 ```
 
-### 2.4. Bảng tổng hợp thành phần & thông số cấu hình
+### 2.4. Sơ đồ luồng PLG Observability & AIOps Incident Pipeline
 
-| Lớp | Công cụ / Dịch vụ | Thông số cấu hình | File tham chiếu |
+```mermaid
+flowchart LR
+    PODS["5 Retail Apps (:8080/actuator/prometheus, /metrics)\n& 4 EKS Nodes"] -->|"Scrape 15s (8/8 UP)"| PROM["Prometheus Server\n(3 ServiceMonitors)"]
+    PODS -->|"Container Logs"| PROMTAIL["Promtail DaemonSet\n(4 Nodes)"]
+    PROMTAIL --> LOKI["Loki Log Store\n(ready)"]
+    PROM & LOKI --> GRAFANA["Grafana LoadBalancer\n(Dashboard retail-eks-overview)"]
+    PROM -->|"Đánh giá 4 PrometheusRules"| AM["Alertmanager\n(retail-aiops-routing)"]
+    AM -->|"POST /webhook/alertmanager"| AIOPS["AIOps Guardian\n(Python 3.12 + ClusterRole)"]
+    AIOPS -->|"Đọc Pods/Events/HPA"| K8S_API["Kubernetes API Server"]
+    AIOPS -->|"Prompt chẩn đoán SRE"| GEMINI["Gemini API\n(gemini-3.5-flash-lite + fallback)"]
+    AIOPS -->|"Push cảnh báo sự cố"| TG["Telegram Bot\n(@dacn_helper_bot)"]
+    AIOPS -->|"HTTPS Dashboard & Metrics"| AI_WEB["https://aiops.34.198.4.145.sslip.io"]
+```
+
+### 2.5. Bảng tổng hợp thành phần & thông số cấu hình
+
+| Lớp | Công cụ / Dịch vụ | Thông số cấu hình thực tế | File tham chiếu |
 | :--- | :--- | :--- | :--- |
-| **Infrastructure as Code (IaC)** | Terraform `v1.16.4` | 3 modules AWS Managed (`network` kèm AWS NAT Gateway, `eks` `4` `t3.medium` IMDSv2 `HopLimit=2`, `ecr` 10 repos `retail-dev/*`); không dùng EC2 tự quản trị. | [main.tf](IAC/infra/envs/dev/main.tf) |
-| **GitOps & K8s** | Kustomize, ArgoCD | Kustomize `base` + `overlays/aws-eks`; ArgoCD Sync-Wave `0` → `4`, `ServerSideApply=true`, `ignoreDifferences` trên `/spec/replicas`. | [application.yaml](k8s/99-argocd/application.yaml) |
-| **Routing & TLS** | `ingress-nginx`, `cert-manager` | 1 AWS NLB cho `shop.<IP>.sslip.io` & `aiops.<IP>.sslip.io` với `ClusterIssuer/letsencrypt-prod` (HTTP-01), bật `ssl-redirect: "true"`. | [ingress-tls-patch.yaml](k8s/overlays/aws-eks/ingress-tls-patch.yaml) |
-| **Persistence** | `aws-ebs-csi-driver` | `StorageClass/ebs-gp3` mặc định, 3 PVC `2Gi` cho `catalog-mysql`, `orders-postgresql`, `orders-rabbitmq`. | [datastore-pvcs.yaml](k8s/overlays/aws-eks/datastore-pvcs.yaml) |
+| **Infrastructure as Code (IaC)** | Terraform `v1.16.4` | 3 modules AWS Managed (`network` VPC `vpc-0da59e3802599ed6e` kèm AWS NAT Gateway `34.234.125.145`, `eks` `4` `t3.medium` IMDSv2 `HopLimit=2`, `ecr` 10 repos `retail-dev/*`); không dùng EC2 tự quản trị. | [main.tf](IAC/infra/envs/dev/main.tf) |
+| **GitOps & K8s** | Kustomize, ArgoCD | Kustomize `base` + `overlays/aws-eks`; ArgoCD Sync-Wave `0` → `4`, `ServerSideApply=true`, `ignoreDifferences` trên `/spec/replicas`; trạng thái `retail-store`: `Synced \| Healthy`. | [application.yaml](k8s/99-argocd/application.yaml) |
+| **Routing & TLS** | `ingress-nginx`, `cert-manager` | 1 AWS NLB (`34.198.4.145`) cho `shop.34.198.4.145.sslip.io` & `aiops.34.198.4.145.sslip.io` với `ClusterIssuer/letsencrypt-prod` (HTTP-01), `retail-tls-cert` & `aiops-tls-cert` đều `READY = True`, `ssl-redirect: "true"`. | [ingress-tls-patch.yaml](k8s/overlays/aws-eks/ingress-tls-patch.yaml) |
+| **Persistence** | `aws-ebs-csi-driver` | `StorageClass/ebs-gp3` mặc định, 3 PVC `2Gi` (`Bound`) cho `catalog-mysql`, `orders-postgresql`, `orders-rabbitmq`. | [datastore-pvcs.yaml](k8s/overlays/aws-eks/datastore-pvcs.yaml) |
 | **Resilience & Zero-Trust** | HPA v2, PDB, NetworkPolicy | 5 HPA (`ui` `2–5`, `catalog` `2–5`, `carts` `1–4`, `orders` `1–4`, `checkout` `1–4`), 2 PDB (`ui`, `catalog`), 11 `NetworkPolicy` cô lập từng Database-per-Service. | [hpa.yaml](k8s/base/04-resilience/hpa.yaml), [network-policies.yaml](k8s/base/04-resilience/network-policies.yaml) |
-| **Observability** | `kube-prometheus-stack`, `loki-stack` | Prometheus + 2 `ServiceMonitor` thu thập `/actuator/prometheus` và `/metrics` của 5 apps, Grafana LoadBalancer, Loki (`isDefault: false`), Promtail, 4 Alert rules. | [retail-servicemonitors.yaml](k8s/addons/retail-servicemonitors.yaml), [retail-grafana-dashboard.yaml](k8s/addons/retail-grafana-dashboard.yaml) |
+| **Observability** | `kube-prometheus-stack`, `loki-stack` | Prometheus + 3 `ServiceMonitor` (`8/8` targets `UP`), Grafana LoadBalancer (`retail-eks-overview`), Loki (`ready`), Promtail (`4` nodes), 4 Alert rules. | [retail-servicemonitors.yaml](k8s/addons/retail-servicemonitors.yaml), [retail-grafana-dashboard.yaml](k8s/addons/retail-grafana-dashboard.yaml) |
 | **AIOps** | `aiops-guardian` (Python 3.12) | ClusterRole read-only; Gemini `gemini-3.5-flash-lite` (fallback + rule engine); Telegram Bot `@dacn_helper_bot`; `aiops-secrets` tạo ngoài Git. | [aiops-guardian.yaml](k8s/addons/aiops-guardian.yaml) |
-| **CI/CD (IaC & GitOps CI)** | GitHub Actions | Kiểm chuẩn `IAC/` (`terraform fmt/validate`), quét cấu hình `Trivy`, dựng & kiểm chuẩn `k8s/` (`Kustomize + Kubeconform + YAML addons`), và sync/quét CVE 10 image sang ECR + bump tag `[skip ci]` khi bật `sync_ecr=true`. | [ci-cd.yml](.github/workflows/ci-cd.yml) |
+| **CI/CD (DevSecOps & GitOps)** | GitHub Actions | 5 Stages: (1) `Terraform fmt/validate`, (2) `Trivy` quét misconfig `IAC/` & `k8s/`, (3) `Kustomize + Kubeconform v1.35.0 + YAML addons`, (4) `Sync & Trivy CVE` 10 image sang ECR (khi `sync_ecr=true`), (5) `GitOps tag bump [skip ci]`. | [ci-cd.yml](.github/workflows/ci-cd.yml) |
 
 ---
 

@@ -1,4 +1,4 @@
-# Gắn EBS PVC (subPath tránh lỗi lost+found của ext4) cho MySQL, PostgreSQL và RabbitMQ
+# Gắn EBS PVC (subPath tránh lỗi lost+found của ext4, và emptyDir: null để thay thế emptyDir ở base)
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -16,6 +16,7 @@ spec:
               subPath: mysql
       volumes:
         - name: data
+          emptyDir: null
           persistentVolumeClaim:
             claimName: catalog-mysql-pvc
 ---
@@ -34,6 +35,7 @@ spec:
               mountPath: /data
       volumes:
         - name: data
+          emptyDir: null
           persistentVolumeClaim:
             claimName: orders-postgresql-pvc
 ---
@@ -53,5 +55,6 @@ spec:
               subPath: mnesia
       volumes:
         - name: data
+          emptyDir: null
           persistentVolumeClaim:
             claimName: orders-rabbitmq-pvc

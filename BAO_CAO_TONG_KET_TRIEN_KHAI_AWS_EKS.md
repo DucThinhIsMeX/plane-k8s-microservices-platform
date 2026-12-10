@@ -14,7 +14,7 @@
 
 - **Mục tiêu:** Xây dựng nền tảng triển khai và vận hành kiến trúc microservices tách bạch chuẩn **Database-per-Service** trên **Amazon EKS**, sử dụng ứng dụng thực nghiệm chính chủ AWS Containers **Retail Store Sample App (`v1.6.3`)** gồm **5 microservices đa ngôn ngữ** (**Java, Go, Node.js**) gắn **5 datastore/broker độc lập** (**MySQL, DynamoDB, PostgreSQL, Redis, RabbitMQ**).
 - **Phạm vi công việc:** Thiết kế mạng Multi-AZ VPC kết hợp **AWS Managed NAT Gateway** (loại bỏ hoàn toàn các máy chủ EC2 tự quản trị như Bastion/NAT/Rancher), cụm **Amazon EKS (`v1.35`)**, **10 kho Amazon ECR**, **AWS EBS CSI (`ebs-gp3`)**, **NGINX Ingress (AWS NLB)**, **cert-manager (HTTPS Let's Encrypt)**, **ArgoCD GitOps**, **11 Zero-Trust NetworkPolicy**, **HPA/PDB**, giám sát **PLG (Prometheus + ServiceMonitors + Loki + Grafana)** và **AIOps Guardian (Gemini AI + Telegram)**.
-- **Trạng thái hiện tại:** Đã hoàn tất chuyển đổi toàn bộ mã nguồn IaC ([IAC/](IAC)), bộ manifest Kubernetes ([k8s/](k8s)), pipeline CI/CD ([ci-cd.yml](.github/workflows/ci-cd.yml)) và kịch bản tự động ([scripts/](scripts)); sẵn sàng triển khai lên AWS EKS để kiểm chứng trực tiếp.
+- **Kết quả đạt được:** Đã triển khai và kiểm chứng trực tiếp hệ thống hoàn chỉnh trên AWS EKS (`us-east-1`): `40` tài nguyên hạ tầng AWS Managed hoạt động ổn định, `10` images đồng bộ trên Amazon ECR, ArgoCD trạng thái `Synced | Healthy`, `12/12` Pods ứng dụng & datastore `Running` (`0` restarts), chứng chỉ HTTPS Let's Encrypt hợp lệ cho cả `shop` và `aiops`, hệ thống PLG thu thập đủ `8/8` targets, cùng AIOps Guardian tích hợp Gemini AI & Telegram Bot.
 
 ---
 
@@ -114,25 +114,26 @@ flowchart LR
 
 ---
 
-## 3. Quy trình triển khai & Kiểm chuẩn
+## 3. Quy trình thực hiện & Kết quả
 
-### 3.1. Quy trình triển khai chuẩn từ A–Z
+### 3.1. Quy trình triển khai từng phần
 
-1. **Phần 1 — Khởi tạo hạ tầng AWS Managed qua Terraform ([IAC/](IAC)):**
-   - Tạo VPC Multi-AZ (`us-east-1a`, `us-east-1b`) với Public/Private Subnets và **AWS Managed NAT Gateway** + S3 Gateway Endpoint.
-   - Tạo cụm **Amazon EKS `retail-dev-eks`** (`v1.35`) cùng `4` node `t3.medium` đặt trong Private Subnets, bật `HopLimit = 2` để Pod dùng quyền `LabRole`.
-   - Tạo **10 kho Amazon ECR riêng tư** (`retail-dev/*`, bật `IMMUTABLE` + `scan_on_push`).
-2. **Phần 2 — Đồng bộ 10 Docker Images lên Amazon ECR:**
-   - Chạy [sync-ecr-images.ps1](scripts/sync-ecr-images.ps1) kéo `5` app image `v1.6.3` và `5` datastore/broker image (MySQL 8.0, DynamoDB Local, PostgreSQL 16.1, RabbitMQ 3, Redis 6) rồi đẩy toàn bộ sang Amazon ECR.
-3. **Phần 3 — Cài đặt thành phần nền EKS, HTTPS & ArgoCD:**
-   - Chạy [setup-eks-addons.ps1](scripts/setup-eks-addons.ps1) cài **AWS EBS CSI Driver** (tạo 3 ổ `ebs-gp3` cho MySQL/Postgres/RabbitMQ), **Metrics Server**, **NGINX Ingress (AWS NLB)**, **cert-manager** và **ArgoCD**.
-   - Cập nhật IP công khai mới của NLB vào `shop.<IP>.sslip.io` và `aiops.<IP>.sslip.io`, đẩy lên nhánh `main` để ArgoCD triển khai namespace `retail` theo thứ tự **Sync-Wave `0 → 4`**.
-4. **Phần 4 — Cài đặt PLG Observability, AIOps Guardian & Kiểm thử:**
-   - Cài **Prometheus, ServiceMonitors (thu thập metrics trực tiếp từ 5 apps), Grafana, Loki, Promtail** và **AIOps Guardian** kết nối Gemini + Telegram.
-   - Kiểm thử tự động co giãn `HPA` bằng `k6` ([load-test-k6.js](scripts/load-test-k6.js)) và Chaos test ([run-resilience-tests.ps1](scripts/run-resilience-tests.ps1)).
+1. **Phần 1 — Khởi tạo hạ tầng AWS Managed bằng Terraform ([IAC/](IAC)):**
+   - Thực thi `terraform init`, `terraform plan`, `terraform apply` để tạo VPC Multi-AZ (`us-east-1a`, `us-east-1b`) gồm 2 Public Subnets, 2 Private Subnets, **AWS Managed NAT Gateway** (kèm Elastic IP) và S3 Gateway Endpoint.
+   - Khởi tạo cụm **Amazon EKS `retail-dev-eks`** (`v1.35`) với `4` worker nodes `t3.medium` đặt trong Private Subnets (cấu hình IMDSv2 `HopLimit = 2`) và **10 kho Amazon ECR riêng tư** (`retail-dev/*`, bật `IMMUTABLE` và `scan_on_push`).
+2. **Phần 2 — Đồng bộ 10 Container Images lên Amazon ECR:**
+   - Đăng nhập ECR từ CLI, kéo `5` microservice images chính chủ `v1.6.3` (`ui`, `catalog`, `carts`, `orders`, `checkout`) cùng `5` datastore/broker images (`mysql:8.0`, `amazon/dynamodb-local:2.0.0`, `postgres:16.1`, `rabbitmq:3-management`, `redis:6-alpine`), gắn tag và đẩy lên 10 kho Amazon ECR nội bộ.
+3. **Phần 3 — Cài đặt thành phần nền EKS, HTTPS & ArgoCD GitOps:**
+   - Cài đặt **AWS EBS CSI Driver** (tạo `StorageClass/ebs-gp3` mặc định), **Metrics Server**, **NGINX Ingress Controller** (tạo AWS NLB công khai), **cert-manager** (cấu hình `ClusterIssuer/letsencrypt-prod`) và **ArgoCD**.
+   - Cập nhật địa chỉ IPv4 công khai của AWS NLB vào domain động `shop.<IP>.sslip.io` và `aiops.<IP>.sslip.io` trên Git, áp dụng ArgoCD Application ([application.yaml](k8s/99-argocd/application.yaml)) để triển khai namespace `retail` theo thứ tự **Sync-Wave `0 → 4`**.
+4. **Phần 4 — Cài đặt PLG Observability, AIOps Guardian & Kiểm chứng vận hành:**
+   - Cài đặt **Prometheus Stack + Grafana + Loki + Promtail**, áp dụng `2` `ServiceMonitor`, dashboard `retail-eks-overview`, `4` Prometheus alert rules và cấu hình `AlertmanagerConfig` trỏ về webhook của AIOps.
+   - Tạo Kubernetes Secret `aiops-secrets` chứa API key ngoài Git, triển khai **AIOps Guardian** và Ingress HTTPS. Kiểm thử hoạt động co giãn `HPA` và khả năng tự phục hồi pod của Kubernetes.
 
-### 3.2. Kết quả kiểm chuẩn mã nguồn hiện tại
+### 3.2. Kết quả kiểm chuẩn & triển khai thực tế trên AWS EKS
 
-- **Terraform IAC:** `terraform fmt -check` và `terraform validate` trên `IAC/infra/envs/dev` đạt **hợp lệ (Valid)**.
-- **Kubernetes Manifests:** `kubectl kustomize k8s/base` và `kubectl kustomize k8s/overlays/aws-eks` biên dịch thành công đủ `10` ECR images, `3` PVC `ebs-gp3` và `11` NetworkPolicy.
-- **Triển khai thực tế trên AWS EKS:** *(Đang chờ chạy `terraform apply` trên phiên AWS Learner Lab để kiểm chứng trực tiếp hệ thống Retail Store v1.6.3).*
+- **Kiểm chuẩn tĩnh & CI Pipeline:** `terraform fmt -check` và `terraform validate` trên `IAC/infra/envs/dev` hợp lệ; `kubectl kustomize` biên dịch chuẩn xác cho `k8s/base` và `k8s/overlays/aws-eks`; GitHub Actions CI (`ci-cd.yml`) vượt qua đầy đủ các bước kiểm chuẩn hạ tầng & manifest.
+- **Hạ tầng AWS Cloud (`terraform apply`):** Khởi tạo thành công `40` tài nguyên AWS Managed (`VPC`, `AWS Managed NAT Gateway` IP `34.234.125.145`, `Amazon EKS v1.35` với 4 nodes `Ready`, và `10` Amazon ECR repos đã đồng bộ đủ `10/10` images).
+- **Ứng dụng Retail Store (`retail` namespace):** ArgoCD hiển thị `retail-store` trạng thái **`Synced | Healthy`**; toàn bộ **`12/12` Pods Running (`0` restarts)** (`ui x2`, `catalog x2`, `carts`, `orders`, `checkout` và `5` datastores `catalog-mysql-0`, `carts-dynamodb`, `orders-postgresql-0`, `orders-rabbitmq-0`, `checkout-redis`); `3/3` EBS `2Gi gp3` PVC trạng thái `Bound`; `5` HPA, `2` PDB và `11` Zero-Trust NetworkPolicy hoạt động đúng cấu hình.
+- **Ingress & HTTPS Let's Encrypt:** `retail-tls-cert` và `aiops-tls-cert` đều đạt `READY = True`; truy cập thực tế qua `https://shop.34.198.4.145.sslip.io/home`, `/catalog`, `/cart`, `/actuator/health` và `https://aiops.34.198.4.145.sslip.io` đều trả về **`HTTP 200`** (HTTP tự động chuyển hướng HTTPS `308`).
+- **Observability (PLG) & AIOps Guardian:** Prometheus thu thập thành công **`8/8` targets (`UP`)** cho toàn bộ 5 app microservices và AIOps; `Loki` trạng thái `ready`; `Grafana` (`HTTP 200`) kết nối đủ 3 datasources (`Prometheus`, `Loki`, `Alertmanager`) và hiển thị dashboard `retail-eks-overview`; gửi webhook cảnh báo thử nghiệm tới AIOps Guardian kích hoạt thành công **`Gemini AI (gemini-3.5-flash-lite)`** phân tích nguyên nhân gốc rễ và đẩy thông báo về **Telegram Bot** (`[aiops] Telegram alert sent`).

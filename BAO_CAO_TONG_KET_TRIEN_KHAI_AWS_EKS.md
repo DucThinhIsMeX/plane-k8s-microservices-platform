@@ -13,7 +13,7 @@
 ## 1. Tóm tắt tổng quan (Executive Summary)
 
 - **Mục tiêu:** Xây dựng nền tảng triển khai và vận hành kiến trúc microservices tách bạch chuẩn **Database-per-Service** trên **Amazon EKS**, sử dụng ứng dụng thực nghiệm chính chủ AWS Containers **Retail Store Sample App (`v1.6.3`)** gồm **5 microservices đa ngôn ngữ** (**Java, Go, Node.js**) gắn **5 datastore/broker độc lập** (**MySQL, DynamoDB, PostgreSQL, Redis, RabbitMQ**).
-- **Phạm vi công việc:** Thiết kế mạng Multi-AZ VPC, cụm **Amazon EKS (`v1.35`)**, **10 kho Amazon ECR**, **AWS EBS CSI (`ebs-gp3`)**, **NGINX Ingress (AWS NLB)**, **cert-manager (HTTPS Let's Encrypt)**, **ArgoCD GitOps**, **11 Zero-Trust NetworkPolicy**, **HPA/PDB**, giám sát **PLG (Prometheus + ServiceMonitors + Loki + Grafana)** và **AIOps Guardian (Gemini AI + Telegram)**.
+- **Phạm vi công việc:** Thiết kế mạng Multi-AZ VPC kết hợp **AWS Managed NAT Gateway** (loại bỏ hoàn toàn các máy chủ EC2 tự quản trị như Bastion/NAT/Rancher), cụm **Amazon EKS (`v1.35`)**, **10 kho Amazon ECR**, **AWS EBS CSI (`ebs-gp3`)**, **NGINX Ingress (AWS NLB)**, **cert-manager (HTTPS Let's Encrypt)**, **ArgoCD GitOps**, **11 Zero-Trust NetworkPolicy**, **HPA/PDB**, giám sát **PLG (Prometheus + ServiceMonitors + Loki + Grafana)** và **AIOps Guardian (Gemini AI + Telegram)**.
 - **Trạng thái hiện tại:** Đã hoàn tất chuyển đổi toàn bộ mã nguồn IaC ([IAC/](IAC)), bộ manifest Kubernetes ([k8s/](k8s)), pipeline CI/CD ([ci-cd.yml](.github/workflows/ci-cd.yml)) và kịch bản tự động ([scripts/](scripts)); sẵn sàng triển khai lên AWS EKS để kiểm chứng trực tiếp.
 
 ---
@@ -60,8 +60,7 @@ flowchart TB
         direction TB
         subgraph PUB["Public Subnets (Tag: kubernetes.io/role/elb = 1)"]
             NLB["AWS Network Load Balancer (Ports 80, 443)"]
-            EDGE["Edge EC2 t3.small (NAT iptables + SSH Bastion)"]
-            RANCHER["Rancher Server EC2 t3.medium (Web UI :443)"]
+            NAT["AWS Managed NAT Gateway + Elastic IP"]
         end
 
         ECR["Amazon ECR (10 Private Repos: IMMUTABLE, scan_on_push)"]
@@ -79,9 +78,9 @@ flowchart TB
     NLB --> INGRESS
     INGRESS -->|Path /| RETAIL_PODS
     ARGO -->|Deploy Kustomize| RETAIL_PODS
+    RETAIL_PODS -.->|Outbound qua NAT GW| NAT
     ECR -.->|Pull Images| RETAIL_PODS
     EBS_CSI -->|Cấp 3 PVC 2Gi gp3| RETAIL_PODS
-    RANCHER -.->|Cattle Agent| EKS
 ```
 
 ### 2.3. Sơ đồ luồng PLG Observability & AIOps Incident Pipeline
@@ -104,7 +103,7 @@ flowchart LR
 
 | Lớp | Công cụ / Dịch vụ | Thông số cấu hình | File tham chiếu |
 | :--- | :--- | :--- | :--- |
-| **Infrastructure as Code (IaC)** | Terraform `v1.16.4` | 5 modules active (`network`, `security`, `edge`, `eks`, `ecr`); Node Group `4` `t3.medium` (`min=2`, `max=5`), IMDSv2 `HopLimit=2`, 10 ECR repos (`retail-dev/*`). | [main.tf](IAC/infra/envs/dev/main.tf) |
+| **Infrastructure as Code (IaC)** | Terraform `v1.16.4` | 3 modules AWS Managed (`network` kèm AWS NAT Gateway, `eks` `4` `t3.medium` IMDSv2 `HopLimit=2`, `ecr` 10 repos `retail-dev/*`); không dùng EC2 tự quản trị. | [main.tf](IAC/infra/envs/dev/main.tf) |
 | **GitOps & K8s** | Kustomize, ArgoCD | Kustomize `base` + `overlays/aws-eks`; ArgoCD Sync-Wave `0` → `4`, `ServerSideApply=true`, `ignoreDifferences` trên `/spec/replicas`. | [application.yaml](k8s/99-argocd/application.yaml) |
 | **Routing & TLS** | `ingress-nginx`, `cert-manager` | 1 AWS NLB cho `shop.<IP>.sslip.io` & `aiops.<IP>.sslip.io` với `ClusterIssuer/letsencrypt-prod` (HTTP-01), bật `ssl-redirect: "true"`. | [ingress-tls-patch.yaml](k8s/overlays/aws-eks/ingress-tls-patch.yaml) |
 | **Persistence** | `aws-ebs-csi-driver` | `StorageClass/ebs-gp3` mặc định, 3 PVC `2Gi` cho `catalog-mysql`, `orders-postgresql`, `orders-rabbitmq`. | [datastore-pvcs.yaml](k8s/overlays/aws-eks/datastore-pvcs.yaml) |
@@ -119,10 +118,10 @@ flowchart LR
 
 ### 3.1. Quy trình triển khai chuẩn từ A–Z
 
-1. **Phần 1 — Khởi tạo hạ tầng AWS qua Terraform ([IAC/](IAC)):**
-   - Tạo VPC Multi-AZ (`us-east-1a`, `us-east-1b`) với Public/Private Subnets và Edge EC2 NAT/Bastion.
+1. **Phần 1 — Khởi tạo hạ tầng AWS Managed qua Terraform ([IAC/](IAC)):**
+   - Tạo VPC Multi-AZ (`us-east-1a`, `us-east-1b`) với Public/Private Subnets và **AWS Managed NAT Gateway** + S3 Gateway Endpoint.
    - Tạo cụm **Amazon EKS `retail-dev-eks`** (`v1.35`) cùng `4` node `t3.medium` đặt trong Private Subnets, bật `HopLimit = 2` để Pod dùng quyền `LabRole`.
-   - Tạo **10 kho Amazon ECR riêng tư** (`retail-dev/*`, bật `IMMUTABLE` + `scan_on_push`) và **Rancher EC2 Server**.
+   - Tạo **10 kho Amazon ECR riêng tư** (`retail-dev/*`, bật `IMMUTABLE` + `scan_on_push`).
 2. **Phần 2 — Đồng bộ 10 Docker Images lên Amazon ECR:**
    - Chạy [sync-ecr-images.ps1](scripts/sync-ecr-images.ps1) kéo `5` app image `v1.6.3` và `5` datastore/broker image (MySQL 8.0, DynamoDB Local, PostgreSQL 16.1, RabbitMQ 3, Redis 6) rồi đẩy toàn bộ sang Amazon ECR.
 3. **Phần 3 — Cài đặt thành phần nền EKS, HTTPS & ArgoCD:**

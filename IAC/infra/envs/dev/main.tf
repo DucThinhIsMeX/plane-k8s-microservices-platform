@@ -1,40 +1,15 @@
 data "aws_caller_identity" "current" {}
 
-# Ubuntu Server 24.04 LTS mới nhất của Canonical
-data "aws_ami" "ubuntu" {
-  most_recent = true
-  owners      = ["099720109477"]
-
-  filter {
-    name   = "name"
-    values = ["ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-*"]
-  }
-
-  filter {
-    name   = "virtualization-type"
-    values = ["hvm"]
-  }
-}
-
-# Learner Lab không cho tạo IAM role: dùng instance profile và LabRole có sẵn
-data "aws_iam_instance_profile" "lab" {
-  name = var.instance_profile_name
-}
-
+# Learner Lab không cho tạo IAM role mới: dùng LabRole có sẵn của AWS Academy
 data "aws_iam_role" "lab" {
   name = var.lab_role_name
 }
 
 locals {
   name = "${var.project}-${var.environment}"
-
-  ingress_listeners = {
-    http   = { port = 80, node_port = var.ingress_http_node_port }
-    https  = { port = 443, node_port = var.ingress_https_node_port }
-    argocd = { port = 30085, node_port = var.ingress_argocd_node_port }
-  }
 }
 
+# ---------- AWS Managed Networking (VPC + Multi-AZ Subnets + NAT Gateway + S3 Endpoint) ----------
 module "network" {
   source = "../../modules/network"
 
@@ -48,32 +23,7 @@ module "network" {
   private_subnet_b_cidr = var.private_subnet_b_cidr
 }
 
-module "security" {
-  source = "../../modules/security"
-
-  name                = local.name
-  vpc_id              = module.network.vpc_id
-  private_subnet_cidr = module.network.private_subnet_cidr
-  admin_cidrs         = var.admin_cidrs
-  ingress_node_ports  = [var.ingress_http_node_port, var.ingress_https_node_port, var.ingress_argocd_node_port]
-}
-
-module "edge" {
-  source = "../../modules/edge"
-
-  name                   = local.name
-  ami_id                 = data.aws_ami.ubuntu.id
-  instance_type          = var.edge_instance_type
-  subnet_id              = module.network.public_subnet_id
-  private_ip             = var.edge_private_ip
-  security_group_id      = module.security.edge_sg_id
-  key_name               = var.key_name
-  instance_profile       = data.aws_iam_instance_profile.lab.name
-  private_subnet_cidr    = module.network.private_subnet_cidr
-  private_route_table_id = module.network.private_route_table_id
-}
-
-# ---------- AWS EKS: Managed Kubernetes Service ----------
+# ---------- Amazon EKS: Managed Kubernetes Control Plane & Node Group ----------
 module "eks" {
   source = "../../modules/eks"
 
@@ -87,64 +37,10 @@ module "eks" {
   min_size                 = 2
   max_size                 = 5
 
-  depends_on = [module.edge]
+  depends_on = [module.network]
 }
 
-# module "k8s_nodes" {
-#   source = "../../modules/k8s-nodes"
-# 
-#   name              = local.name
-#   ami_id            = data.aws_ami.ubuntu.id
-#   subnet_id         = module.network.private_subnet_id
-#   security_group_id = module.security.k8s_sg_id
-#   key_name          = var.key_name
-#   instance_profile  = data.aws_iam_instance_profile.lab.name
-#   nodes             = var.k8s_nodes
-# 
-#   # Node cần NAT để tải gói ngay từ lần khởi động đầu
-#   depends_on = [module.edge]
-# }
-
-# module "nlb" {
-#   source = "../../modules/nlb"
-# 
-#   name                = local.name
-#   vpc_id              = module.network.vpc_id
-#   subnet_id           = module.network.public_subnet_id
-#   security_group_id   = module.security.nlb_sg_id
-#   worker_instance_ids = module.k8s_nodes.worker_instance_ids
-#   listeners           = local.ingress_listeners
-# }
-
-# Máy ảo Rancher Server đặt ở Public Subnet để người quản trị truy cập Web Dashboard
-resource "aws_instance" "rancher" {
-  ami                         = data.aws_ami.ubuntu.id
-  instance_type               = "t3.medium"
-  subnet_id                   = module.network.public_subnet_id
-  vpc_security_group_ids      = [module.security.rancher_sg_id]
-  key_name                    = var.key_name
-  iam_instance_profile        = data.aws_iam_instance_profile.lab.name
-  associate_public_ip_address = true
-
-  root_block_device {
-    volume_type = "gp3"
-    volume_size = 30
-  }
-
-  user_data = <<-EOF
-              #!/bin/bash
-              apt-get update && apt-get install -y docker.io
-              systemctl enable --now docker
-              docker run -d --restart=unless-stopped -p 80:80 -p 443:443 --privileged rancher/rancher:latest
-              EOF
-
-  tags = {
-    Name = "${local.name}-rancher"
-    Role = "rancher"
-  }
-}
-
-# ---------- AWS Native Registry: Amazon ECR (5 App Services + 5 Datastores/Brokers) ----------
+# ---------- Amazon ECR: Private Registry (5 App Services + 5 Datastores/Brokers) ----------
 module "ecr" {
   source = "../../modules/ecr"
 
@@ -162,27 +58,3 @@ module "ecr" {
     "checkout-redis"
   ]
 }
-
-# Sinh inventory và ssh config cho Ansible (danh rieng cho mo hinh EC2 self-hosted)
-# resource "local_file" "ansible_inventory" {
-#   filename        = "${path.root}/generated/inventory.ini"
-#   file_permission = "0644"
-#   content = templatefile("${path.root}/templates/inventory.ini.tftpl", {
-#     edge_public_ip = module.edge.public_ip
-#     masters        = module.k8s_nodes.masters
-#     workers        = module.k8s_nodes.workers
-#     ssh_user       = var.ssh_user
-#     ssh_key_path   = var.ssh_private_key_path
-#   })
-# }
-# 
-# resource "local_file" "ssh_config" {
-#   filename        = "${path.root}/generated/ssh_config"
-#   file_permission = "0644"
-#   content = templatefile("${path.root}/templates/ssh_config.tftpl", {
-#     edge_public_ip = module.edge.public_ip
-#     nodes          = merge(module.k8s_nodes.masters, module.k8s_nodes.workers)
-#     ssh_user       = var.ssh_user
-#     ssh_key_path   = var.ssh_private_key_path
-#   })
-# }

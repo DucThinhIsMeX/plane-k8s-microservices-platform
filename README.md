@@ -25,7 +25,7 @@ Hệ thống thương mại điện tử **AWS Retail Store (`v1.6.3`)** tách b
 
 ## 2. Hạ tầng AWS, GitOps & Observability
 
-- **IaC (`IAC/infra/envs/dev`):** Terraform cấp phát VPC Multi-AZ (`us-east-1a`, `us-east-1b`), Edge NAT/Bastion EC2, cụm **Amazon EKS `retail-dev-eks` (`v1.35`, `4 x t3.medium`, IMDSv2 `HopLimit=2`)**, **10 kho Amazon ECR Private**, và **Rancher Server EC2**.
+- **IaC (`IAC/infra/envs/dev`):** Terraform thuần dịch vụ AWS Managed (không tạo EC2 riêng lẻ): VPC Multi-AZ (`us-east-1a`, `us-east-1b`), **AWS Managed NAT Gateway**, cụm **Amazon EKS `retail-dev-eks` (`v1.35`, `4 x t3.medium`, IMDSv2 `HopLimit=2`)**, và **10 kho Amazon ECR Private**.
 - **Kubernetes & GitOps (`k8s/`):** Kustomize `base` + `overlays/aws-eks`, ArgoCD `Sync-Wave 0 → 4` (`selfHeal: true`), AWS EBS CSI (`ebs-gp3` cho MySQL, PostgreSQL, RabbitMQ), NGINX Ingress (AWS NLB), `cert-manager` (HTTPS Let's Encrypt qua `sslip.io`).
 - **Bảo mật & Chịu tải (`k8s/base/04-resilience/`):**
   - **11 Zero-Trust `NetworkPolicy`** (`deny-all` mặc định + cô lập Database-per-Service: ví dụ chỉ `catalog` gọi được `catalog-mysql:3306`, chỉ `carts` gọi được `carts-dynamodb:8000`, chỉ `orders` gọi được PostgreSQL/RabbitMQ, chỉ `checkout` gọi được `checkout-redis:6379`).

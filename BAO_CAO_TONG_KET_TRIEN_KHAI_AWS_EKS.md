@@ -136,13 +136,13 @@ flowchart LR
    - Thực thi `terraform init`, `terraform plan`, `terraform apply` để tạo VPC Multi-AZ (`us-east-1a`, `us-east-1b`) gồm 2 Public Subnets, 2 Private Subnets, **AWS Managed NAT Gateway** (kèm Elastic IP) và S3 Gateway Endpoint.
    - Khởi tạo cụm **Amazon EKS `retail-dev-eks`** (`v1.35`) với `4` worker nodes `t3.medium` đặt trong Private Subnets (cấu hình IMDSv2 `HopLimit = 2`) và **10 kho Amazon ECR riêng tư** (`retail-dev/*`, bật `IMMUTABLE` và `scan_on_push`).
 2. **Phần 2 — Đồng bộ 10 Container Images lên Amazon ECR:**
-   - Đăng nhập ECR từ CLI, kéo `5` microservice images chính chủ `v1.6.3` (`ui`, `catalog`, `carts`, `orders`, `checkout`) cùng `5` datastore/broker images (`mysql:8.0`, `amazon/dynamodb-local:2.0.0`, `postgres:16.1`, `rabbitmq:3-management`, `redis:6-alpine`), gắn tag và đẩy lên 10 kho Amazon ECR nội bộ.
+   - Đăng nhập ECR từ CLI, kéo `5` microservice images chính chủ `v1.6.3` (`ui`, `catalog`, `carts`, `orders`, `checkout`) cùng `5` datastore/broker images (`mysql:8.0`, `aws-dynamodb-local:1.25.1`, `postgres:16.1`, `rabbitmq:3-management`, `redis:6.0-alpine`), gắn tag và đẩy lên 10 kho Amazon ECR nội bộ.
 3. **Phần 3 — Cài đặt thành phần nền EKS, HTTPS & ArgoCD GitOps:**
    - Cài đặt **AWS EBS CSI Driver** (tạo `StorageClass/ebs-gp3` mặc định), **Metrics Server**, **NGINX Ingress Controller** (tạo AWS NLB công khai), **cert-manager** (cấu hình `ClusterIssuer/letsencrypt-prod`) và **ArgoCD**.
    - Cập nhật địa chỉ IPv4 công khai của AWS NLB vào domain động `shop.<IP>.sslip.io` và `aiops.<IP>.sslip.io` trên Git, áp dụng ArgoCD Application ([application.yaml](k8s/99-argocd/application.yaml)) để triển khai namespace `retail` theo thứ tự **Sync-Wave `0 → 4`**.
 4. **Phần 4 — Cài đặt PLG Observability, AIOps Guardian & Kiểm chứng vận hành:**
-   - Cài đặt **Prometheus Stack + Grafana + Loki + Promtail**, áp dụng `2` `ServiceMonitor`, dashboard `retail-eks-overview`, `4` Prometheus alert rules và cấu hình `AlertmanagerConfig` trỏ về webhook của AIOps.
-   - Tạo Kubernetes Secret `aiops-secrets` chứa API key ngoài Git, triển khai **AIOps Guardian** và Ingress HTTPS. Kiểm thử hoạt động co giãn `HPA` và khả năng tự phục hồi pod của Kubernetes.
+   - Cài đặt **Prometheus Stack + Grafana + Loki + Promtail**, áp dụng `3` `ServiceMonitor` (thu thập metrics cho 5 Retail apps và AIOps), dashboard `retail-eks-overview`, `4` Prometheus alert rules và cấu hình `AlertmanagerConfig` trỏ về webhook của AIOps.
+   - Tạo Kubernetes Secret `aiops-secrets` chứa API key ngoài Git, triển khai **AIOps Guardian** và Ingress HTTPS; kiểm chứng trực tiếp các endpoint HTTPS, trạng thái ArgoCD, Prometheus targets, Grafana và luồng cảnh báo Gemini AI + Telegram.
 
 ### 3.2. Kết quả kiểm chuẩn & triển khai thực tế trên AWS EKS
 
